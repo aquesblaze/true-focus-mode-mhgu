@@ -1,0 +1,9 @@
+{
+    global:
+        forge_onLoad;
+        forge_onInit;
+        forge_onImGuiFreeRender;
+        purplelib_on_register;
+    local:
+        *;
+};
