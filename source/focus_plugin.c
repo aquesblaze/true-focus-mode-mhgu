@@ -592,9 +592,32 @@ static void apply_ini(const char *buf) {
 static bool fs_write_ok(void) {
     return _ZN2nn2fs10DeleteFileEPKc && _ZN2nn2fs10CreateFileEPKcx && _ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci &&
            _ZN2nn2fs9WriteFileENS0_10FileHandleExPKvjRKNS0_11WriteOptionE && _ZN2nn2fs9FlushFileENS0_10FileHandleE &&
-           _ZN2nn2fs9CloseFileENS0_10FileHandleE && _ZN2nn2fs14CommitSaveDataEPKc;
+           _ZN2nn2fs9CloseFileENS0_10FileHandleE;
 }
-static void write_ini(const char *mp, const char *path) {
+static const char *INI_ROMFS = "romfs:/focus_mode_merged.ini";
+static const char *INI_SAVEDATA = "savedata:/focus_mode_merged.ini";
+
+static bool ini_read_path(const char *path) {
+    uint32_t h = 0;
+    if (!forge_fs_openFile(path, 1, &h)) return false;
+    int64_t sz = 0; char buf[516];
+    forge_fs_getFileSize(h, &sz);
+    uint32_t n = sz > 511 ? 511u : (uint32_t)sz;
+    if (!forge_fs_readFile(h, 0, buf, n)) n = 0;
+    buf[n] = 0;
+    forge_fs_closeFile(h);
+    if (!n) return false;
+    apply_ini(buf);
+    return true;
+}
+
+void ini_load(void) {
+    // Prefer savedata (auto-saved settings), fall back to romfs (manual config).
+    if (ini_read_path(INI_SAVEDATA)) return;
+    ini_read_path(INI_ROMFS);
+}
+
+static void ini_save_best_effort(void) {
     if (!fs_write_ok()) return;
     char buf[640];
     char *e = scat(buf, INI_HEAD);
@@ -617,29 +640,18 @@ static void write_ini(const char *mp, const char *path) {
     e = utoa(e, S.ms);
     e = scat(e, "\n");
     uint32_t len = (uint32_t)(e - buf), fh = 0;
-    static const uint32_t opt = 1;                       // flush on write
-    _ZN2nn2fs10DeleteFileEPKc(path);
-    if (_ZN2nn2fs10CreateFileEPKcx(path, (int64_t)len) == 0 &&
-        _ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci(&fh, path, 2) == 0) {
-        if (_ZN2nn2fs9WriteFileENS0_10FileHandleExPKvjRKNS0_11WriteOptionE(fh, 0, buf, len, &opt) == 0)
-            _ZN2nn2fs9FlushFileENS0_10FileHandleE(fh);
-        _ZN2nn2fs9CloseFileENS0_10FileHandleE(fh);
-    }
-    _ZN2nn2fs14CommitSaveDataEPKc(mp);
+    static const uint32_t opt = 1; // flush on write
+
+    // Best effort only: no mount/unmount, no CommitSaveData.
+    _ZN2nn2fs10DeleteFileEPKc(INI_SAVEDATA);
+    if (_ZN2nn2fs10CreateFileEPKcx(INI_SAVEDATA, (int64_t)len) != 0) return;
+    if (_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci(&fh, INI_SAVEDATA, 2) != 0) return;
+    if (_ZN2nn2fs9WriteFileENS0_10FileHandleExPKvjRKNS0_11WriteOptionE(fh, 0, buf, len, &opt) == 0)
+        _ZN2nn2fs9FlushFileENS0_10FileHandleE(fh);
+    _ZN2nn2fs9CloseFileENS0_10FileHandleE(fh);
 }
-static const char *save_path(char *path) {
-    const char *mp = forge_fs_getSaveDataMountPoint();
-    if (!mp || !*mp) mp = "savedata";
-    scat(scat(path, mp), ":/focus_mode_merged.ini");
-    return mp;
-}
-void ini_load(void) {
-    // Disabled for now: save-data access causes nn::fs abort (2002-6905) on this setup.
-    // Defaults are used until a safe persistence path is confirmed.
-}
-void ini_save(void) {
-    // Disabled for now: save-data access causes nn::fs abort (2002-6905) on this setup.
-}
+
+void ini_save(void) { ini_save_best_effort(); }
 
 // =========================================================================================
 // Purple-lib "Mod Options" row
