@@ -592,7 +592,9 @@ static int pl_describe(void *ud, uint32_t lang, uint32_t row, PurpleRow *out) {
     if (row == 1) {
         out->label = "Timed Button";
         out->desc  = "Button used for timed focus (L, ZL or Y).";
-        out->kind = 1; out->min_val = 0; out->max_val = (int32_t)TIMED_BTN_COUNT - 1; out->step = 1;
+        out->kind = 0;
+        out->choices = TIMED_BTN_NAMES;
+        out->choice_count = TIMED_BTN_COUNT;
         return 1;
     }
     if (row == 2) {
@@ -604,7 +606,9 @@ static int pl_describe(void *ud, uint32_t lang, uint32_t row, PurpleRow *out) {
     if (row == 3) {
         out->label = "Hold Button";
         out->desc  = "Button used for hold focus (ZL, ZR, L or R; cannot be same as Timed Button).";
-        out->kind = 1; out->min_val = 0; out->max_val = (int32_t)HOLD_BTN_COUNT - 1; out->step = 1;
+        out->kind = 0;
+        out->choices = HOLD_BTN_NAMES;
+        out->choice_count = HOLD_BTN_COUNT;
         return 1;
     }
     return 0;
