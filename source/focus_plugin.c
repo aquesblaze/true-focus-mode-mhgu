@@ -304,7 +304,12 @@ static uint32_t hook_a(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
     G.idx40 = LD8(pl + PL_INDEX);
     uint32_t r = 0;
     if ((int16_t)LD16(pl + PL_HUNT) > 0 && (LD8(pl + PL_STATE_FLAG) & 1u)) {
-        if (!(LD32(pl + PL_PAD_BITS) & 0x800u)) {
+        uint32_t block = 0x800u;
+        uint32_t hb = hold_bit();
+        uint32_t tb = timed_bit();
+        if (hb == PAD_ZR || hb == PAD_ZL) block &= ~hb; // don't block selected hold button
+        if (tb == PAD_ZR || tb == PAD_ZL) block &= ~tb; // don't block selected timed button
+        if (!(LD32(pl + PL_PAD_BITS) & block)) {
             uint32_t tmp;
             r = aim_core(pl, &tmp);
         }
@@ -321,7 +326,12 @@ static uint32_t hook_b(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
     if (!is_local(a)) return ret;
     if ((int16_t)LD16(a + PL_HUNT) <= 0) return ret;
     if (!(LD8(a + PL_STATE_FLAG) & 1u)) return ret;
-    if (LD32(a + PL_PAD_BITS) & 0xC00u) return ret;
+    uint32_t block = 0xC00u;
+    uint32_t hb = hold_bit();
+    uint32_t tb = timed_bit();
+    if (hb == PAD_ZR || hb == PAD_ZL) block &= ~hb; // don't block selected hold button
+    if (tb == PAD_ZR || tb == PAD_ZL) block &= ~tb; // don't block selected timed button
+    if (LD32(a + PL_PAD_BITS) & block) return ret;
     uint32_t tmp;
     if (!aim_core(a, &tmp)) return ret;
     uint32_t v   = (uint32_t)(int32_t)(int16_t)LD16(a + 0x1000u + 1040u);
