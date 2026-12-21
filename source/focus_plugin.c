@@ -6,9 +6,9 @@
 //       - "hold"   : hold the button with pad bit 0x400 (ZL)  -> focus on while held (+ crosshair)
 //   * While focus is on, the local player's facing (+0xFEC) is turned toward the camera yaw with a
 //     limited turn rate, only when the player is in a hunt and not busy with another action.
-//   * Mod Options (purplelib) row "Focus Mode" On/Off.  Off disables both modes.
-//   * Settings file savedata:/focus_mode_merged.ini  (Enabled, DurationMs), created on first start
-//     and rewritten whenever the toggle changes.
+//   * Mod Options (purplelib): separate On/Off rows for timed (L) and hold (ZL) focus.
+//   * Settings file savedata:/focus_mode_merged.ini (TimedEnabled, HoldEnabled, DurationMs),
+//     created on first start and rewritten whenever a toggle changes.
 //
 // Not carried over (dead code in the binary): the custom R3 lock-on hook (0x3388 body), the
 // "lock hint" icon drawing and the 0x3e6c ZL/R3 remap leftovers.
@@ -107,12 +107,13 @@ static struct {
 static struct {
     uint8_t  prev;       // button was down last time
     uint8_t  timed_on;   // timed focus running
-    uint8_t  off;        // 1 = Focus Mode switched off (Mod Options)
+    uint8_t  off_timed;  // 1 = timed (L) focus disabled
+    uint8_t  off_hold;   // 1 = hold (ZL) focus disabled
     uint8_t  state;      // 0 none, 1 timed, 2 hold
     uint32_t t0;         // counter at press
     uint32_t ticks;      // duration in counter ticks
     uint32_t ms;         // duration in ms
-} S = { 0, 0, 0, 0, 0, 1000u * TICKS_PER_MS, 1000 };
+} S = { 0, 0, 0, 0, 0, 0, 1000u * TICKS_PER_MS, 1000 };
 
 static volatile uint32_t g_hud;   // set by hook 1: focus active this frame
 
@@ -167,7 +168,7 @@ static uint32_t get_pad_bits(void) {
 
 // 0x3ba0: "timed" focus - rising edge of the L bit starts a DurationMs window
 static bool timed_focus(uint32_t pad) {
-    uint32_t cur = (!S.off && (pad & PAD_TIMED_BIT)) ? 1u : 0u;
+    uint32_t cur = (!S.off_timed && (pad & PAD_TIMED_BIT)) ? 1u : 0u;
     uint32_t edge = cur & ~(uint32_t)S.prev;
     S.prev = (uint8_t)cur;
     uint32_t now = counter_low();
@@ -181,8 +182,7 @@ static bool timed_focus(uint32_t pad) {
 // 0x3e40: 0 = off, 1 = timed, 2 = hold
 static uint32_t focus_state(uint32_t pad) {
     uint32_t r = timed_focus(pad) ? 1u : 0u;
-    if (pad & PAD_HOLD_BIT) r = 2;
-    if (S.off) r = 0;
+    if (!S.off_hold && (pad & PAD_HOLD_BIT)) r = 2;
     S.state = (uint8_t)r;
     return r;
 }
@@ -319,8 +319,8 @@ static uint32_t frame_hook(uint32_t a) {
     if (G.base) G.frame44++;
     if (G.frame44 % 300u == 0 && n_summary < 8) {
         n_summary++;
-        DBG("[focus-mode] frames=%u A=%u B=%u pad=%u aim=%u off=%u state=%u padbits=%08x local=%08x ms=%u",
-            G.frame44, n_a, n_b, n_pad, n_aim, S.off, S.state, get_pad_bits(), local_player_raw(), S.ms);
+        DBG("[focus-mode] frames=%u A=%u B=%u pad=%u aim=%u off_timed=%u off_hold=%u state=%u padbits=%08x local=%08x ms=%u",
+            G.frame44, n_a, n_b, n_pad, n_aim, S.off_timed, S.off_hold, S.state, get_pad_bits(), local_player_raw(), S.ms);
     }
     return r;
 }
@@ -360,9 +360,12 @@ EXPORT void forge_onImGuiFreeRender(void) {                   // 0x170 + 0x778
 // =========================================================================================
 static const char INI_HEAD[] =
     "; Focus Mode settings (created automatically). Edit, then restart the game.\n"
-    "; Enabled: true or false - turns the focus facing on or off.\n"
-    "Enabled = ";
-static const char INI_MID[] =
+    "; TimedEnabled: true or false - turn timed focus (L press) on or off.\n"
+    "TimedEnabled = ";
+static const char INI_MID1[] =
+    "\n; HoldEnabled: true or false - turn hold focus (ZL hold) on or off.\n"
+    "HoldEnabled = ";
+static const char INI_MID2[] =
     "\n; DurationMs: how long one press of the timed focus button keeps focus on (100-60000).\n"
     "DurationMs = ";
 
@@ -394,14 +397,30 @@ static uint32_t parse_u(const char *v) {
     while ((uint8_t)(*v - '0') < 10u) { acc = acc * 10u + (uint32_t)(*v++ - '0'); if (acc > 100000u) acc = 100000u; }
     return acc;
 }
+static bool parse_bool(const char *v, bool *out) {
+    char c = *v, lc = (char)(c | 32), l1 = (char)(v[1] | 32);
+    bool on  = lc == 't' || lc == 'y' || c == '1' || (lc == 'o' && l1 == 'n');
+    bool off = lc == 'f' || lc == 'n' || c == '0' || (lc == 'o' && l1 == 'f');
+    if (on) { *out = true; return true; }
+    if (off) { *out = false; return true; }
+    return false;
+}
 static void apply_ini(const char *buf) {
+    // Backward compat: old "Enabled" applies to both modes unless overridden below.
     const char *p = find_key(buf, "Enabled");
     if (p) {
-        const char *v = skip_value_prefix(p);
-        char c = *v, lc = (char)(c | 32), l1 = (char)(v[1] | 32);
-        bool on  = lc == 't' || lc == 'y' || c == '1' || (lc == 'o' && l1 == 'n');
-        bool off = lc == 'f' || lc == 'n' || c == '0' || (lc == 'o' && l1 == 'f');
-        if (on) S.off = 0; else if (off) S.off = 1;
+        bool on = false;
+        if (parse_bool(skip_value_prefix(p), &on)) { S.off_timed = !on; S.off_hold = !on; }
+    }
+    p = find_key(buf, "TimedEnabled");
+    if (p) {
+        bool on = false;
+        if (parse_bool(skip_value_prefix(p), &on)) S.off_timed = !on;
+    }
+    p = find_key(buf, "HoldEnabled");
+    if (p) {
+        bool on = false;
+        if (parse_bool(skip_value_prefix(p), &on)) S.off_hold = !on;
     }
     p = find_key(buf, "DurationMs");
     if (p) {
@@ -420,10 +439,12 @@ static bool fs_write_ok(void) {
 }
 static void write_ini(const char *mp, const char *path) {
     if (!fs_write_ok()) return;
-    char buf[400];
+    char buf[512];
     char *e = scat(buf, INI_HEAD);
-    e = scat(e, S.off ? "false" : "true");
-    e = scat(e, INI_MID);
+    e = scat(e, S.off_timed ? "false" : "true");
+    e = scat(e, INI_MID1);
+    e = scat(e, S.off_hold ? "false" : "true");
+    e = scat(e, INI_MID2);
     e = utoa(e, S.ms);
     e = scat(e, "\n");
     uint32_t len = (uint32_t)(e - buf), fh = 0;
@@ -491,16 +512,32 @@ typedef struct { uint32_t api_version; int (*add_options)(const PurpleOptionsSet
 static const char *pl_title(void *ud) { (void)ud; return "Focus Mode"; }
 static int pl_describe(void *ud, uint32_t lang, uint32_t row, PurpleRow *out) {
     (void)ud; (void)lang;
-    if (row != 0) return 0;
-    out->label = "Focus Mode";
-    out->desc  = "Turn the focus facing on or off.";
-    out->kind = 2; out->min_val = 2;                           // exactly what the binary writes
-    return 1;
+    if (row == 0) {
+        out->label = "Focus (L)";
+        out->desc  = "Turn timed focus (L press) on or off.";
+        out->kind = 2; out->min_val = 2;
+        return 1;
+    }
+    if (row == 1) {
+        out->label = "Focus (ZL)";
+        out->desc  = "Turn hold focus (ZL hold) on or off.";
+        out->kind = 2; out->min_val = 2;
+        return 1;
+    }
+    return 0;
 }
-static uint32_t pl_get(void *ud, uint32_t row) { (void)row; return *(volatile uint8_t *)ud; }
+static uint32_t pl_get(void *ud, uint32_t row) {
+    (void)ud;
+    if (row == 0) return S.off_timed;
+    if (row == 1) return S.off_hold;
+    return 0;
+}
 static void pl_set(void *ud, uint32_t row, uint32_t val) {
-    (void)row; *(volatile uint8_t *)ud = (uint8_t)(val & 1u);
-    ini_save();                                                // new: persist the toggle
+    (void)ud;
+    uint8_t v = (uint8_t)(val & 1u);
+    if (row == 0) S.off_timed = v;
+    else if (row == 1) S.off_hold = v;
+    ini_save();
 }
 static const char *pl_format(void *ud, uint32_t lang, uint32_t row, uint32_t val) {
     (void)ud; (void)lang; (void)row; return val ? "Off" : "On";
@@ -508,7 +545,7 @@ static const char *pl_format(void *ud, uint32_t lang, uint32_t row, uint32_t val
 
 EXPORT void purplelib_on_register(const PurpleLibReg *reg) {   // 0x3d0c
     if (!reg || reg->api_version < 3 || !reg->add_options) return;
-    PurpleOptionsSet set = { reg->api_version >= 5 ? 52u : 40u, &S.off, pl_title, 1, pl_describe,
+    PurpleOptionsSet set = { reg->api_version >= 5 ? 52u : 40u, &S, pl_title, 2, pl_describe,
                              pl_get, pl_set, 0, pl_format, 0, { 0, 0, 0 } };
     reg->add_options(&set);
 }
@@ -531,5 +568,5 @@ EXPORT void forge_onInit(void) {                               // 0x890
         forge_log(3, "[focus-mode] install failed");
     }
     ini_load();                                                // new in merged6
-    DBG("[focus-mode] settings: off=%u durationMs=%u", S.off, S.ms);
+    DBG("[focus-mode] settings: off_timed=%u off_hold=%u durationMs=%u", S.off_timed, S.off_hold, S.ms);
 }

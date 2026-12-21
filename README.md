@@ -10,9 +10,12 @@ When focus is active, the local player's facing is turned toward camera yaw with
 
 ## Mod options / settings
 
-- Mod Options row: `Focus Mode` (On/Off)
-- Settings file: `savedata:/focus_mode_merged.ini` (`Enabled`, `DurationMs`)
-- The settings file is created on first start and rewritten when the toggle changes.
+- Mod Options rows:
+  - `Focus (L)` (On/Off): timed focus (press L)
+  - `Focus (ZL)` (On/Off): hold focus (hold ZL)
+- Settings file: `savedata:/focus_mode_merged.ini` (`TimedEnabled`, `HoldEnabled`, `DurationMs`)
+- The settings file is created on first start and rewritten when a toggle changes.
+- For backward compatibility, the old `Enabled` key (if present) applies to both modes unless overridden by `TimedEnabled`/`HoldEnabled`.
 
 ## Project structure
 
