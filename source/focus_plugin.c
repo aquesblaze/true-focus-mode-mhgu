@@ -9,7 +9,7 @@
 //   * Mod Options (purplelib): separate On/Off + button selection rows for timed and hold focus.
 //     Timed and hold cannot use the same button at the same time.
 //   * Settings file savedata:/focus_mode_merged.ini (TimedEnabled, TimedButton, HoldEnabled,
-//     HoldButton, CrosshairStyle, DurationMs), created on first start and rewritten whenever a setting changes.
+//     HoldButton, CrosshairStyle, CrosshairSize, DurationMs), created on first start and rewritten whenever a setting changes.
 //
 // Not carried over (dead code in the binary): the custom R3 lock-on hook (0x3388 body), the
 // "lock hint" icon drawing and the 0x3e6c ZL/R3 remap leftovers.
@@ -120,10 +120,11 @@ static struct {
     uint8_t  timed_btn;  // index into TIMED_BTNS
     uint8_t  hold_btn;   // index into HOLD_BTNS (default 0 = ZL)
     uint8_t  crosshair;  // 0 = plus, 1 = circle
+    uint8_t  ch_size;    // index into SIZE_VALS
     uint32_t t0;         // counter at press
     uint32_t ticks;      // duration in counter ticks
     uint32_t ms;         // duration in ms
-} S = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 1000u * TICKS_PER_MS, 1000 };
+} S = { 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1000u * TICKS_PER_MS, 1000 };
 
 static const uint16_t TIMED_BTNS[] = { PAD_L, PAD_ZL, PAD_Y };
 static const char *const TIMED_BTN_NAMES[] = { "L", "ZL", "Y" };
@@ -135,6 +136,10 @@ static const char *const HOLD_BTN_NAMES[] = { "ZL", "ZR", "L", "R" };
 
 static const char *const CROSSHAIR_NAMES[] = { "Plus", "Circle" };
 #define CROSSHAIR_COUNT 2u
+
+static const uint8_t SIZE_VALS[] = { 50, 75, 100, 125, 150, 175, 200 };
+static const char *const SIZE_NAMES[] = { "50%", "75%", "100%", "125%", "150%", "175%", "200%" };
+#define SIZE_COUNT 7u
 
 static uint32_t timed_bit(void) { uint8_t i = S.timed_btn < TIMED_BTN_COUNT ? S.timed_btn : 0; return TIMED_BTNS[i]; }
 static uint32_t hold_bit(void)  { uint8_t i = S.hold_btn  < HOLD_BTN_COUNT  ? S.hold_btn  : 0; return HOLD_BTNS[i]; }
@@ -371,6 +376,8 @@ EXPORT void forge_onImGuiFreeRender(void) {                   // 0x170 + 0x778
     float w = io[2], h = io[3];
     float u = w / 640.0f, v = h / 360.0f;
     if (v < u) u = v;
+    uint32_t size_pct = SIZE_VALS[S.ch_size < SIZE_COUNT ? S.ch_size : 2];
+    u = u * (float)size_pct / 100.0f;
     float cx = w * 0.5f, cy = h * 0.5f;
     void *dl = igGetForegroundDrawList_Nil();
     const uint32_t col = 0xEBCBEEF5u;
@@ -419,6 +426,9 @@ static const char INI_MID4[] =
     "\n; CrosshairStyle: 1 = Plus, 2 = Circle.\n"
     "CrosshairStyle = ";
 static const char INI_MID5[] =
+    "\n; CrosshairSize: 50, 75, 100, 125, 150, 175, 200 (percent).\n"
+    "CrosshairSize = ";
+static const char INI_MID6[] =
     "\n; DurationMs: how long one press of the timed focus button keeps focus on (100-60000).\n"
     "DurationMs = ";
 
@@ -523,6 +533,11 @@ static void apply_ini(const char *buf) {
         if (token_eq(v, "Circle") || token_eq(v, "2")) S.crosshair = 1;
         else if (token_eq(v, "Plus") || token_eq(v, "1") || token_eq(v, "0")) S.crosshair = 0;
     }
+    p = find_key(buf, "CrosshairSize");
+    if (p) {
+        uint32_t n = parse_u(skip_value_prefix(p));
+        for (uint8_t i = 0; i < SIZE_COUNT; i++) if (SIZE_VALS[i] == n) { S.ch_size = i; break; }
+    }
     p = find_key(buf, "DurationMs");
     if (p) {
         uint32_t ms = parse_u(skip_value_prefix(p));
@@ -553,6 +568,8 @@ static void write_ini(const char *mp, const char *path) {
     e = scat(e, INI_MID4);
     e = utoa(e, (uint32_t)(S.crosshair < CROSSHAIR_COUNT ? S.crosshair : 0) + 1u);
     e = scat(e, INI_MID5);
+    e = utoa(e, SIZE_VALS[S.ch_size < SIZE_COUNT ? S.ch_size : 2]);
+    e = scat(e, INI_MID6);
     e = utoa(e, S.ms);
     e = scat(e, "\n");
     uint32_t len = (uint32_t)(e - buf), fh = 0;
@@ -656,6 +673,14 @@ static int pl_describe(void *ud, uint32_t lang, uint32_t row, PurpleRow *out) {
         out->choice_count = CROSSHAIR_COUNT;
         return 1;
     }
+    if (row == 5) {
+        out->label = "Crosshair Size";
+        out->desc  = "Change crosshair size.";
+        out->kind = 0;
+        out->choices = SIZE_NAMES;
+        out->choice_count = SIZE_COUNT;
+        return 1;
+    }
     return 0;
 }
 static uint32_t pl_get(void *ud, uint32_t row) {
@@ -665,6 +690,7 @@ static uint32_t pl_get(void *ud, uint32_t row) {
     if (row == 2) return S.off_hold;
     if (row == 3) return S.hold_btn;
     if (row == 4) return S.crosshair;
+    if (row == 5) return S.ch_size;
     return 0;
 }
 static void pl_set(void *ud, uint32_t row, uint32_t val) {
@@ -692,6 +718,8 @@ static void pl_set(void *ud, uint32_t row, uint32_t val) {
         }
     } else if (row == 4) {
         if (val < CROSSHAIR_COUNT) S.crosshair = (uint8_t)val;
+    } else if (row == 5) {
+        if (val < SIZE_COUNT) S.ch_size = (uint8_t)val;
     }
     ini_save();
 }
@@ -701,12 +729,13 @@ static const char *pl_format(void *ud, uint32_t lang, uint32_t row, uint32_t val
     if (row == 1) return (val < TIMED_BTN_COUNT) ? TIMED_BTN_NAMES[val] : "?";
     if (row == 3) return (val < HOLD_BTN_COUNT) ? HOLD_BTN_NAMES[val] : "?";
     if (row == 4) return (val < CROSSHAIR_COUNT) ? CROSSHAIR_NAMES[val] : "?";
+    if (row == 5) return (val < SIZE_COUNT) ? SIZE_NAMES[val] : "?";
     return "?";
 }
 
 EXPORT void purplelib_on_register(const PurpleLibReg *reg) {   // 0x3d0c
     if (!reg || reg->api_version < 3 || !reg->add_options) return;
-    PurpleOptionsSet set = { reg->api_version >= 5 ? 52u : 40u, &S, pl_title, 5, pl_describe,
+    PurpleOptionsSet set = { reg->api_version >= 5 ? 52u : 40u, &S, pl_title, 6, pl_describe,
                              pl_get, pl_set, 0, pl_format, 0, { 0, 0, 0 } };
     reg->add_options(&set);
 }

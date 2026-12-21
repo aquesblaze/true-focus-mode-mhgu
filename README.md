@@ -16,8 +16,9 @@ When focus is active, the local player's facing is turned toward camera yaw with
   - `Hold Focus` (On/Off): enable/disable hold focus
   - `Hold Button` (`ZL` / `ZR` / `L` / `R`): button used for hold focus
   - `Crosshair` (`Plus` / `Circle`): crosshair style shown while hold focus is active
+  - `Crosshair Size` (`50%` - `200%`): crosshair size
 - Timed and hold cannot use the same button at the same time (the other mode is auto-adjusted when a conflict is selected).
-- Settings file: `savedata:/focus_mode_merged.ini` (`TimedEnabled`, `TimedButton`, `HoldEnabled`, `HoldButton`, `CrosshairStyle`, `DurationMs`)
+- Settings file: `savedata:/focus_mode_merged.ini` (`TimedEnabled`, `TimedButton`, `HoldEnabled`, `HoldButton`, `CrosshairStyle`, `CrosshairSize`, `DurationMs`)
 - The settings file is created on first start and rewritten when a setting changes.
 - For backward compatibility, the old `Enabled` key (if present) applies to both modes unless overridden by `TimedEnabled`/`HoldEnabled`.
 
