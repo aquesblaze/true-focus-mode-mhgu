@@ -144,8 +144,8 @@ static const uint8_t SIZE_VALS[] = { 50, 75, 100, 125, 150, 175, 200 };
 static const char *const SIZE_NAMES[] = { "50%", "75%", "100%", "125%", "150%", "175%", "200%" };
 #define SIZE_COUNT 7u
 
-// RGB values (RRGGBB), packed to ImGui ABGR at draw time
-static const uint32_t COLOR_RGB[] = { 0xF5EECB, 0x55FFFF, 0x5555FF, 0x55FF55, 0xFFFF55, 0xFF5555, 0xFF55FF };
+// RGB values (0xRRGGBB), packed to ImGui ABGR at draw time
+static const uint32_t COLOR_RGB[] = { 0xF5EECB, 0xFFFF55, 0xFF5555, 0x55FF55, 0x55FFFF, 0x5555FF, 0xFF55FF };
 static const char *const COLOR_NAMES[] = { "White", "Yellow", "Red", "Green", "Cyan", "Blue", "Magenta" };
 #define COLOR_COUNT 7u
 
