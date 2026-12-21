@@ -624,8 +624,7 @@ static const char *save_path(char *path) {
     return mp;
 }
 void ini_load(void) {
-    if (!forge_fs_mountSaveData()) return;
-    char path[96]; const char *mp = save_path(path);
+    char path[96]; save_path(path);
     uint32_t h = 0;
     if (forge_fs_openFile(path, 1, &h)) {
         int64_t sz = 0; char buf[516];
@@ -635,16 +634,14 @@ void ini_load(void) {
         buf[n] = 0;
         forge_fs_closeFile(h);
         apply_ini(buf);
-    } else {
-        write_ini(mp, path);
     }
-    forge_fs_unmountSaveData();
+    // Don't create/write on load: avoids fs aborts during startup.
 }
 void ini_save(void) {
-    if (!forge_fs_mountSaveData()) return;
     char path[96]; const char *mp = save_path(path);
+    // Avoid mount/unmount here: save data is often already mounted by the game/Forge,
+    // and remounting can abort with 2002-6905 (MountNameAlreadyExists).
     write_ini(mp, path);
-    forge_fs_unmountSaveData();
 }
 
 // =========================================================================================
