@@ -9,7 +9,7 @@
 //   * Mod Options (purplelib): separate On/Off + button selection rows for timed and hold focus.
 //     Timed and hold cannot use the same button at the same time.
 //   * Settings file savedata:/focus_mode_merged.ini (TimedEnabled, TimedButton, HoldEnabled,
-//     HoldButton, DurationMs), created on first start and rewritten whenever a setting changes.
+//     HoldButton, CrosshairStyle, DurationMs), created on first start and rewritten whenever a setting changes.
 //
 // Not carried over (dead code in the binary): the custom R3 lock-on hook (0x3388 body), the
 // "lock hint" icon drawing and the 0x3e6c ZL/R3 remap leftovers.
@@ -49,6 +49,9 @@ extern WEAK uint32_t _ZN2nn2fs14CommitSaveDataEPKc(const char *mount);
 void *igGetIO_Nil(void);
 void *igGetForegroundDrawList_Nil(void);
 void  ImDrawList_AddRectFilled(void *list, ImVec2 min, ImVec2 max, uint32_t colour, float rounding, int flags);
+void  ImDrawList_AddCircle(void *list, ImVec2 centre, float radius, uint32_t colour, int segments, float thickness);
+void  ImDrawList_AddCircleFilled(void *list, ImVec2 centre, float radius, uint32_t colour, int segments);
+void  ImDrawList_AddTriangleFilled(void *list, ImVec2 a, ImVec2 b, ImVec2 c, uint32_t colour);
 
 // ---- game memory access (addresses are 32-bit guest addresses)
 #define P(a)    ((uintptr_t)(uint32_t)(a))
@@ -116,10 +119,11 @@ static struct {
     uint8_t  state;      // 0 none, 1 timed, 2 hold
     uint8_t  timed_btn;  // index into TIMED_BTNS
     uint8_t  hold_btn;   // index into HOLD_BTNS (default 0 = ZL)
+    uint8_t  crosshair;  // 0 = plus, 1 = circle
     uint32_t t0;         // counter at press
     uint32_t ticks;      // duration in counter ticks
     uint32_t ms;         // duration in ms
-} S = { 0, 0, 0, 0, 0, 0, 0, 0, 1000u * TICKS_PER_MS, 1000 };
+} S = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 1000u * TICKS_PER_MS, 1000 };
 
 static const uint16_t TIMED_BTNS[] = { PAD_L, PAD_ZL, PAD_Y };
 static const char *const TIMED_BTN_NAMES[] = { "L", "ZL", "Y" };
@@ -128,6 +132,9 @@ static const char *const TIMED_BTN_NAMES[] = { "L", "ZL", "Y" };
 static const uint16_t HOLD_BTNS[] = { PAD_ZL, PAD_ZR, PAD_L, PAD_R };
 static const char *const HOLD_BTN_NAMES[] = { "ZL", "ZR", "L", "R" };
 #define HOLD_BTN_COUNT 4u
+
+static const char *const CROSSHAIR_NAMES[] = { "Plus", "Circle" };
+#define CROSSHAIR_COUNT 2u
 
 static uint32_t timed_bit(void) { uint8_t i = S.timed_btn < TIMED_BTN_COUNT ? S.timed_btn : 0; return TIMED_BTNS[i]; }
 static uint32_t hold_bit(void)  { uint8_t i = S.hold_btn  < HOLD_BTN_COUNT  ? S.hold_btn  : 0; return HOLD_BTNS[i]; }
@@ -367,6 +374,25 @@ EXPORT void forge_onImGuiFreeRender(void) {                   // 0x170 + 0x778
     float cx = w * 0.5f, cy = h * 0.5f;
     void *dl = igGetForegroundDrawList_Nil();
     const uint32_t col = 0xEBCBEEF5u;
+    const uint32_t dark = 0x8C101010u;
+
+    if (S.crosshair == 1) {
+        ImVec2 c = { cx, cy };
+        ImDrawList_AddCircle(dl, c, 7.0f * u, dark, 48, 3.0f * u);
+        ImDrawList_AddCircle(dl, c, 7.0f * u, col, 48, 1.5f * u);
+        ImDrawList_AddCircleFilled(dl, c, 2.6f * u, dark, 24);
+        ImDrawList_AddCircleFilled(dl, c, 1.8f * u, col, 24);
+        static const float dir[3][2] = { { -0.866f, -0.5f }, { 0.866f, -0.5f }, { 0.0f, 1.0f } };
+        for (int i = 0; i < 3; i++) {
+            float dx = dir[i][0], dy = dir[i][1];
+            ImVec2 tip = { c.x + dx * 9.5f * u, c.y + dy * 9.5f * u };
+            ImVec2 left = { c.x + dx * 7.0f * u - dy * 1.5f * u, c.y + dy * 7.0f * u + dx * 1.5f * u };
+            ImVec2 right = { c.x + dx * 7.0f * u + dy * 1.5f * u, c.y + dy * 7.0f * u - dx * 1.5f * u };
+            ImDrawList_AddTriangleFilled(dl, tip, left, right, col);
+        }
+        return;
+    }
+
     ImDrawList_AddRectFilled(dl, (ImVec2){ cx - 8 * u, cy - 0.5f * u }, (ImVec2){ cx - 3 * u, cy + 0.5f * u }, col, 0.0f, 0);
     ImDrawList_AddRectFilled(dl, (ImVec2){ cx + 3 * u, cy - 0.5f * u }, (ImVec2){ cx + 8 * u, cy + 0.5f * u }, col, 0.0f, 0);
     ImDrawList_AddRectFilled(dl, (ImVec2){ cx - 0.5f * u, cy - 8 * u }, (ImVec2){ cx + 0.5f * u, cy - 3 * u }, col, 0.0f, 0);
@@ -390,6 +416,9 @@ static const char INI_MID3[] =
     "\n; HoldButton: ZL, ZR, L or R - button used for hold focus.\n"
     "HoldButton = ";
 static const char INI_MID4[] =
+    "\n; CrosshairStyle: 1 = Plus, 2 = Circle.\n"
+    "CrosshairStyle = ";
+static const char INI_MID5[] =
     "\n; DurationMs: how long one press of the timed focus button keeps focus on (100-60000).\n"
     "DurationMs = ";
 
@@ -488,6 +517,12 @@ static void apply_ini(const char *buf) {
         uint8_t b = 0;
         if (parse_hold_btn(skip_value_prefix(p), &b)) S.hold_btn = b;
     }
+    p = find_key(buf, "CrosshairStyle");
+    if (p) {
+        const char *v = skip_value_prefix(p);
+        if (token_eq(v, "Circle") || token_eq(v, "2")) S.crosshair = 1;
+        else if (token_eq(v, "Plus") || token_eq(v, "1") || token_eq(v, "0")) S.crosshair = 0;
+    }
     p = find_key(buf, "DurationMs");
     if (p) {
         uint32_t ms = parse_u(skip_value_prefix(p));
@@ -516,6 +551,8 @@ static void write_ini(const char *mp, const char *path) {
     e = scat(e, INI_MID3);
     e = scat(e, HOLD_BTN_NAMES[S.hold_btn < HOLD_BTN_COUNT ? S.hold_btn : 0]);
     e = scat(e, INI_MID4);
+    e = utoa(e, (uint32_t)(S.crosshair < CROSSHAIR_COUNT ? S.crosshair : 0) + 1u);
+    e = scat(e, INI_MID5);
     e = utoa(e, S.ms);
     e = scat(e, "\n");
     uint32_t len = (uint32_t)(e - buf), fh = 0;
@@ -611,6 +648,14 @@ static int pl_describe(void *ud, uint32_t lang, uint32_t row, PurpleRow *out) {
         out->choice_count = HOLD_BTN_COUNT;
         return 1;
     }
+    if (row == 4) {
+        out->label = "Crosshair";
+        out->desc  = "Crosshair style shown while hold focus is active.";
+        out->kind = 0;
+        out->choices = CROSSHAIR_NAMES;
+        out->choice_count = CROSSHAIR_COUNT;
+        return 1;
+    }
     return 0;
 }
 static uint32_t pl_get(void *ud, uint32_t row) {
@@ -619,6 +664,7 @@ static uint32_t pl_get(void *ud, uint32_t row) {
     if (row == 1) return S.timed_btn;
     if (row == 2) return S.off_hold;
     if (row == 3) return S.hold_btn;
+    if (row == 4) return S.crosshair;
     return 0;
 }
 static void pl_set(void *ud, uint32_t row, uint32_t val) {
@@ -644,6 +690,8 @@ static void pl_set(void *ud, uint32_t row, uint32_t val) {
             S.timed_btn = (uint8_t)((S.timed_btn + 1) % TIMED_BTN_COUNT);
             S.prev = 0; S.timed_on = 0;
         }
+    } else if (row == 4) {
+        if (val < CROSSHAIR_COUNT) S.crosshair = (uint8_t)val;
     }
     ini_save();
 }
@@ -652,12 +700,13 @@ static const char *pl_format(void *ud, uint32_t lang, uint32_t row, uint32_t val
     if (row == 0 || row == 2) return val ? "Off" : "On";
     if (row == 1) return (val < TIMED_BTN_COUNT) ? TIMED_BTN_NAMES[val] : "?";
     if (row == 3) return (val < HOLD_BTN_COUNT) ? HOLD_BTN_NAMES[val] : "?";
+    if (row == 4) return (val < CROSSHAIR_COUNT) ? CROSSHAIR_NAMES[val] : "?";
     return "?";
 }
 
 EXPORT void purplelib_on_register(const PurpleLibReg *reg) {   // 0x3d0c
     if (!reg || reg->api_version < 3 || !reg->add_options) return;
-    PurpleOptionsSet set = { reg->api_version >= 5 ? 52u : 40u, &S, pl_title, 4, pl_describe,
+    PurpleOptionsSet set = { reg->api_version >= 5 ? 52u : 40u, &S, pl_title, 5, pl_describe,
                              pl_get, pl_set, 0, pl_format, 0, { 0, 0, 0 } };
     reg->add_options(&set);
 }
