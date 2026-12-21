@@ -612,7 +612,8 @@ static bool ini_read_path(const char *path) {
 }
 
 void ini_load(void) {
-    // Load from romfs only (safe). Reading savedata on this setup can abort (2002-6905).
+    // Prefer savedata (auto-saved settings), fall back to romfs (manual config).
+    if (ini_read_path(INI_SAVEDATA)) return;
     ini_read_path(INI_ROMFS);
 }
 
