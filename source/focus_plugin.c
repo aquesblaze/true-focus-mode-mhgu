@@ -624,24 +624,11 @@ static const char *save_path(char *path) {
     return mp;
 }
 void ini_load(void) {
-    char path[96]; save_path(path);
-    uint32_t h = 0;
-    if (forge_fs_openFile(path, 1, &h)) {
-        int64_t sz = 0; char buf[516];
-        forge_fs_getFileSize(h, &sz);
-        uint32_t n = sz > 511 ? 511u : (uint32_t)sz;
-        if (!forge_fs_readFile(h, 0, buf, n)) n = 0;
-        buf[n] = 0;
-        forge_fs_closeFile(h);
-        apply_ini(buf);
-    }
-    // Don't create/write on load: avoids fs aborts during startup.
+    // Disabled for now: save-data access causes nn::fs abort (2002-6905) on this setup.
+    // Defaults are used until a safe persistence path is confirmed.
 }
 void ini_save(void) {
-    char path[96]; const char *mp = save_path(path);
-    // Avoid mount/unmount here: save data is often already mounted by the game/Forge,
-    // and remounting can abort with 2002-6905 (MountNameAlreadyExists).
-    write_ini(mp, path);
+    // Disabled for now: save-data access causes nn::fs abort (2002-6905) on this setup.
 }
 
 // =========================================================================================
