@@ -3,18 +3,21 @@
 Focus Mode plugin for **Monster Hunter Generations Ultimate (MHGU) Recomp**.
 
 This mod adds a camera-facing focus mode for the local player:
-- **Timed mode**: press the mapped button (pad bit `0x100`, L) to keep focus on for `DurationMs`.
-- **Hold mode**: hold the mapped button (pad bit `0x400`, ZL) to keep focus on while held (with crosshair).
+- **Timed mode**: press the selected button to keep focus on for `DurationMs`.
+- **Hold mode**: hold the selected button to keep focus on while held (with crosshair).
 
 When focus is active, the local player's facing is turned toward camera yaw with a limited turn rate, only when the player is in a hunt and not busy with another action.
 
 ## Mod options / settings
 
 - Mod Options rows:
-  - `Focus (L)` (On/Off): timed focus (press L)
-  - `Focus (ZL)` (On/Off): hold focus (hold ZL)
-- Settings file: `savedata:/focus_mode_merged.ini` (`TimedEnabled`, `HoldEnabled`, `DurationMs`)
-- The settings file is created on first start and rewritten when a toggle changes.
+  - `Timed Focus` (On/Off): enable/disable timed focus
+  - `Timed Button` (`L` / `ZL` / `Y`): button used for timed focus
+  - `Hold Focus` (On/Off): enable/disable hold focus
+  - `Hold Button` (`ZL` / `ZR` / `L` / `R`): button used for hold focus
+- Timed and hold cannot use the same button at the same time (the other mode is auto-adjusted when a conflict is selected).
+- Settings file: `savedata:/focus_mode_merged.ini` (`TimedEnabled`, `TimedButton`, `HoldEnabled`, `HoldButton`, `DurationMs`)
+- The settings file is created on first start and rewritten when a setting changes.
 - For backward compatibility, the old `Enabled` key (if present) applies to both modes unless overridden by `TimedEnabled`/`HoldEnabled`.
 
 ## Project structure

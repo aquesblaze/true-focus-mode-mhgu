@@ -2,13 +2,14 @@
 //
 // Behaviour (all decoded from the shipped binary, addresses in comments are offsets in that NRO):
 //   * Two ways to turn the focus facing on:
-//       - "timed"  : press the button with pad bit 0x100 (L)  -> focus stays on for DurationMs
-//       - "hold"   : hold the button with pad bit 0x400 (ZL)  -> focus on while held (+ crosshair)
+//       - "timed"  : press a selected button (L, ZL or Y) -> focus stays on for DurationMs
+//       - "hold"   : hold a selected button (ZL, ZR, L or R) -> focus on while held (+ crosshair)
 //   * While focus is on, the local player's facing (+0xFEC) is turned toward the camera yaw with a
 //     limited turn rate, only when the player is in a hunt and not busy with another action.
-//   * Mod Options (purplelib): separate On/Off rows for timed (L) and hold (ZL) focus.
-//   * Settings file savedata:/focus_mode_merged.ini (TimedEnabled, HoldEnabled, DurationMs),
-//     created on first start and rewritten whenever a toggle changes.
+//   * Mod Options (purplelib): separate On/Off + button selection rows for timed and hold focus.
+//     Timed and hold cannot use the same button at the same time.
+//   * Settings file savedata:/focus_mode_merged.ini (TimedEnabled, TimedButton, HoldEnabled,
+//     HoldButton, DurationMs), created on first start and rewritten whenever a setting changes.
 //
 // Not carried over (dead code in the binary): the custom R3 lock-on hook (0x3388 body), the
 // "lock hint" icon drawing and the 0x3e6c ZL/R3 remap leftovers.
@@ -81,8 +82,11 @@ void  ImDrawList_AddRectFilled(void *list, ImVec2 min, ImVec2 max, uint32_t colo
 #define PL_CAM_PLAYER   2140u        // camera object -> player
 #define PL_CAM_YAW      2524u        // camera object -> yaw (u32)
 
-#define PAD_TIMED_BIT   0x100u
-#define PAD_HOLD_BIT    0x400u
+#define PAD_Y   0x010u
+#define PAD_L   0x100u
+#define PAD_R   0x200u
+#define PAD_ZL  0x400u
+#define PAD_ZR  0x800u
 #define TICKS_PER_MS    19200u       // 19.2 MHz counter
 
 // ---- shared state ---------------------------------------------------------------------
@@ -107,13 +111,26 @@ static struct {
 static struct {
     uint8_t  prev;       // button was down last time
     uint8_t  timed_on;   // timed focus running
-    uint8_t  off_timed;  // 1 = timed (L) focus disabled
-    uint8_t  off_hold;   // 1 = hold (ZL) focus disabled
+    uint8_t  off_timed;  // 1 = timed focus disabled
+    uint8_t  off_hold;   // 1 = hold focus disabled
     uint8_t  state;      // 0 none, 1 timed, 2 hold
+    uint8_t  timed_btn;  // index into TIMED_BTNS
+    uint8_t  hold_btn;   // index into HOLD_BTNS (default 0 = ZL)
     uint32_t t0;         // counter at press
     uint32_t ticks;      // duration in counter ticks
     uint32_t ms;         // duration in ms
-} S = { 0, 0, 0, 0, 0, 0, 1000u * TICKS_PER_MS, 1000 };
+} S = { 0, 0, 0, 0, 0, 0, 0, 0, 1000u * TICKS_PER_MS, 1000 };
+
+static const uint16_t TIMED_BTNS[] = { PAD_L, PAD_ZL, PAD_Y };
+static const char *const TIMED_BTN_NAMES[] = { "L", "ZL", "Y" };
+#define TIMED_BTN_COUNT 3u
+
+static const uint16_t HOLD_BTNS[] = { PAD_ZL, PAD_ZR, PAD_L, PAD_R };
+static const char *const HOLD_BTN_NAMES[] = { "ZL", "ZR", "L", "R" };
+#define HOLD_BTN_COUNT 4u
+
+static uint32_t timed_bit(void) { uint8_t i = S.timed_btn < TIMED_BTN_COUNT ? S.timed_btn : 0; return TIMED_BTNS[i]; }
+static uint32_t hold_bit(void)  { uint8_t i = S.hold_btn  < HOLD_BTN_COUNT  ? S.hold_btn  : 0; return HOLD_BTNS[i]; }
 
 static volatile uint32_t g_hud;   // set by hook 1: focus active this frame
 
@@ -166,9 +183,9 @@ static uint32_t get_pad_bits(void) {
     return LD32(pc + idx * 2896u + 464u);
 }
 
-// 0x3ba0: "timed" focus - rising edge of the L bit starts a DurationMs window
+// 0x3ba0: "timed" focus - rising edge of the timed button starts a DurationMs window
 static bool timed_focus(uint32_t pad) {
-    uint32_t cur = (!S.off_timed && (pad & PAD_TIMED_BIT)) ? 1u : 0u;
+    uint32_t cur = (!S.off_timed && (pad & timed_bit())) ? 1u : 0u;
     uint32_t edge = cur & ~(uint32_t)S.prev;
     S.prev = (uint8_t)cur;
     uint32_t now = counter_low();
@@ -182,7 +199,8 @@ static bool timed_focus(uint32_t pad) {
 // 0x3e40: 0 = off, 1 = timed, 2 = hold
 static uint32_t focus_state(uint32_t pad) {
     uint32_t r = timed_focus(pad) ? 1u : 0u;
-    if (!S.off_hold && (pad & PAD_HOLD_BIT)) r = 2;
+    uint32_t hb = hold_bit();
+    if (!S.off_hold && (pad & hb) && hb != timed_bit()) r = 2;
     S.state = (uint8_t)r;
     return r;
 }
@@ -360,12 +378,18 @@ EXPORT void forge_onImGuiFreeRender(void) {                   // 0x170 + 0x778
 // =========================================================================================
 static const char INI_HEAD[] =
     "; Focus Mode settings (created automatically). Edit, then restart the game.\n"
-    "; TimedEnabled: true or false - turn timed focus (L press) on or off.\n"
+    "; TimedEnabled: true or false - turn timed focus on or off.\n"
     "TimedEnabled = ";
 static const char INI_MID1[] =
-    "\n; HoldEnabled: true or false - turn hold focus (ZL hold) on or off.\n"
-    "HoldEnabled = ";
+    "\n; TimedButton: L, ZL or Y - button used for timed focus.\n"
+    "TimedButton = ";
 static const char INI_MID2[] =
+    "\n; HoldEnabled: true or false - turn hold focus on or off.\n"
+    "HoldEnabled = ";
+static const char INI_MID3[] =
+    "\n; HoldButton: ZL, ZR, L or R - button used for hold focus.\n"
+    "HoldButton = ";
+static const char INI_MID4[] =
     "\n; DurationMs: how long one press of the timed focus button keeps focus on (100-60000).\n"
     "DurationMs = ";
 
@@ -405,6 +429,38 @@ static bool parse_bool(const char *v, bool *out) {
     if (off) { *out = false; return true; }
     return false;
 }
+static bool token_eq(const char *v, const char *name) {
+    // match name at start of v, case-insensitive, next char must not be alnum
+    int i = 0;
+    while (name[i]) {
+        char a = v[i], b = name[i];
+        if ((a | 32) != (b | 32)) return false;
+        i++;
+    }
+    char c = v[i];
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) return false;
+    return true;
+}
+static bool parse_timed_btn(const char *v, uint8_t *out) {
+    for (uint8_t i = 0; i < TIMED_BTN_COUNT; i++) {
+        if (token_eq(v, TIMED_BTN_NAMES[i])) { *out = i; return true; }
+    }
+    return false;
+}
+static bool parse_hold_btn(const char *v, uint8_t *out) {
+    for (uint8_t i = 0; i < HOLD_BTN_COUNT; i++) {
+        if (token_eq(v, HOLD_BTN_NAMES[i])) { *out = i; return true; }
+    }
+    return false;
+}
+static void fix_btn_conflict(void) {
+    if (timed_bit() != hold_bit()) return;
+    // Keep timed button, move hold to next non-conflicting option.
+    for (uint32_t i = 1; i <= HOLD_BTN_COUNT; i++) {
+        uint8_t ni = (uint8_t)((S.hold_btn + i) % HOLD_BTN_COUNT);
+        if (HOLD_BTNS[ni] != timed_bit()) { S.hold_btn = ni; return; }
+    }
+}
 static void apply_ini(const char *buf) {
     // Backward compat: old "Enabled" applies to both modes unless overridden below.
     const char *p = find_key(buf, "Enabled");
@@ -417,10 +473,20 @@ static void apply_ini(const char *buf) {
         bool on = false;
         if (parse_bool(skip_value_prefix(p), &on)) S.off_timed = !on;
     }
+    p = find_key(buf, "TimedButton");
+    if (p) {
+        uint8_t b = 0;
+        if (parse_timed_btn(skip_value_prefix(p), &b)) S.timed_btn = b;
+    }
     p = find_key(buf, "HoldEnabled");
     if (p) {
         bool on = false;
         if (parse_bool(skip_value_prefix(p), &on)) S.off_hold = !on;
+    }
+    p = find_key(buf, "HoldButton");
+    if (p) {
+        uint8_t b = 0;
+        if (parse_hold_btn(skip_value_prefix(p), &b)) S.hold_btn = b;
     }
     p = find_key(buf, "DurationMs");
     if (p) {
@@ -431,6 +497,7 @@ static void apply_ini(const char *buf) {
             S.ms = ms; S.ticks = ms * TICKS_PER_MS;
         }
     }
+    fix_btn_conflict();
 }
 static bool fs_write_ok(void) {
     return _ZN2nn2fs10DeleteFileEPKc && _ZN2nn2fs10CreateFileEPKcx && _ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci &&
@@ -439,12 +506,16 @@ static bool fs_write_ok(void) {
 }
 static void write_ini(const char *mp, const char *path) {
     if (!fs_write_ok()) return;
-    char buf[512];
+    char buf[640];
     char *e = scat(buf, INI_HEAD);
     e = scat(e, S.off_timed ? "false" : "true");
     e = scat(e, INI_MID1);
-    e = scat(e, S.off_hold ? "false" : "true");
+    e = scat(e, TIMED_BTN_NAMES[S.timed_btn < TIMED_BTN_COUNT ? S.timed_btn : 0]);
     e = scat(e, INI_MID2);
+    e = scat(e, S.off_hold ? "false" : "true");
+    e = scat(e, INI_MID3);
+    e = scat(e, HOLD_BTN_NAMES[S.hold_btn < HOLD_BTN_COUNT ? S.hold_btn : 0]);
+    e = scat(e, INI_MID4);
     e = utoa(e, S.ms);
     e = scat(e, "\n");
     uint32_t len = (uint32_t)(e - buf), fh = 0;
@@ -513,15 +584,27 @@ static const char *pl_title(void *ud) { (void)ud; return "Focus Mode"; }
 static int pl_describe(void *ud, uint32_t lang, uint32_t row, PurpleRow *out) {
     (void)ud; (void)lang;
     if (row == 0) {
-        out->label = "Focus (L)";
-        out->desc  = "Turn timed focus (L press) on or off.";
+        out->label = "Timed Focus";
+        out->desc  = "Turn timed focus on or off.";
         out->kind = 2; out->min_val = 2;
         return 1;
     }
     if (row == 1) {
-        out->label = "Focus (ZL)";
-        out->desc  = "Turn hold focus (ZL hold) on or off.";
+        out->label = "Timed Button";
+        out->desc  = "Button used for timed focus (L, ZL or Y).";
+        out->kind = 1; out->min_val = 0; out->max_val = (int32_t)TIMED_BTN_COUNT - 1; out->step = 1;
+        return 1;
+    }
+    if (row == 2) {
+        out->label = "Hold Focus";
+        out->desc  = "Turn hold focus on or off.";
         out->kind = 2; out->min_val = 2;
+        return 1;
+    }
+    if (row == 3) {
+        out->label = "Hold Button";
+        out->desc  = "Button used for hold focus (ZL, ZR, L or R; cannot be same as Timed Button).";
+        out->kind = 1; out->min_val = 0; out->max_val = (int32_t)HOLD_BTN_COUNT - 1; out->step = 1;
         return 1;
     }
     return 0;
@@ -529,23 +612,48 @@ static int pl_describe(void *ud, uint32_t lang, uint32_t row, PurpleRow *out) {
 static uint32_t pl_get(void *ud, uint32_t row) {
     (void)ud;
     if (row == 0) return S.off_timed;
-    if (row == 1) return S.off_hold;
+    if (row == 1) return S.timed_btn;
+    if (row == 2) return S.off_hold;
+    if (row == 3) return S.hold_btn;
     return 0;
 }
 static void pl_set(void *ud, uint32_t row, uint32_t val) {
     (void)ud;
-    uint8_t v = (uint8_t)(val & 1u);
-    if (row == 0) S.off_timed = v;
-    else if (row == 1) S.off_hold = v;
+    if (row == 0) {
+        S.off_timed = (uint8_t)(val & 1u);
+    } else if (row == 1) {
+        if (val < TIMED_BTN_COUNT) S.timed_btn = (uint8_t)val;
+        S.prev = 0; S.timed_on = 0;
+        if (timed_bit() == hold_bit()) {
+            // Keep timed choice; move hold to a different button.
+            for (uint32_t i = 1; i <= HOLD_BTN_COUNT; i++) {
+                uint8_t ni = (uint8_t)((S.hold_btn + i) % HOLD_BTN_COUNT);
+                if (HOLD_BTNS[ni] != timed_bit()) { S.hold_btn = ni; break; }
+            }
+        }
+    } else if (row == 2) {
+        S.off_hold = (uint8_t)(val & 1u);
+    } else if (row == 3) {
+        if (val < HOLD_BTN_COUNT) S.hold_btn = (uint8_t)val;
+        if (hold_bit() == timed_bit()) {
+            // Keep hold choice; move timed to the other option.
+            S.timed_btn = (uint8_t)((S.timed_btn + 1) % TIMED_BTN_COUNT);
+            S.prev = 0; S.timed_on = 0;
+        }
+    }
     ini_save();
 }
 static const char *pl_format(void *ud, uint32_t lang, uint32_t row, uint32_t val) {
-    (void)ud; (void)lang; (void)row; return val ? "Off" : "On";
+    (void)ud; (void)lang;
+    if (row == 0 || row == 2) return val ? "Off" : "On";
+    if (row == 1) return (val < TIMED_BTN_COUNT) ? TIMED_BTN_NAMES[val] : "?";
+    if (row == 3) return (val < HOLD_BTN_COUNT) ? HOLD_BTN_NAMES[val] : "?";
+    return "?";
 }
 
 EXPORT void purplelib_on_register(const PurpleLibReg *reg) {   // 0x3d0c
     if (!reg || reg->api_version < 3 || !reg->add_options) return;
-    PurpleOptionsSet set = { reg->api_version >= 5 ? 52u : 40u, &S, pl_title, 2, pl_describe,
+    PurpleOptionsSet set = { reg->api_version >= 5 ? 52u : 40u, &S, pl_title, 4, pl_describe,
                              pl_get, pl_set, 0, pl_format, 0, { 0, 0, 0 } };
     reg->add_options(&set);
 }
