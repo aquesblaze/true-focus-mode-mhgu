@@ -777,8 +777,9 @@ static void pl_set(void *ud, uint32_t row, uint32_t val) {
     } else if (row == 7) {
         if (val < OPACITY_COUNT) S.ch_opacity = (uint8_t)val;
     }
-    ini_save();
+    // Do not save here: set runs inside the game's update. Save on close.
 }
+static void pl_close(void *ud) { (void)ud; ini_save(); }
 static const char *pl_format(void *ud, uint32_t lang, uint32_t row, uint32_t val) {
     (void)ud; (void)lang;
     if (row == 0 || row == 2) return val ? "Off" : "On";
@@ -794,7 +795,7 @@ static const char *pl_format(void *ud, uint32_t lang, uint32_t row, uint32_t val
 EXPORT void purplelib_on_register(const PurpleLibReg *reg) {   // 0x3d0c
     if (!reg || reg->api_version < 3 || !reg->add_options) return;
     PurpleOptionsSet set = { reg->api_version >= 5 ? 52u : 40u, &S, pl_title, 8, pl_describe,
-                             pl_get, pl_set, 0, pl_format, 0, { 0, 0, 0 } };
+                             pl_get, pl_set, pl_close, pl_format, 0, { 0, 0, 0 } };
     reg->add_options(&set);
 }
 
