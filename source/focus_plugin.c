@@ -675,35 +675,35 @@ static const char *pl_title(void *ud) { (void)ud; return "Focus Mode"; }
 static int pl_describe(void *ud, uint32_t lang, uint32_t row, PurpleRow *out) {
     (void)ud; (void)lang;
     if (row == 0) {
-        out->label = "Timed Focus";
-        out->desc  = "Turn timed focus on or off.";
+        out->label = "Instant Focus";
+        out->desc  = "Turn instant focus on or off.";
         out->kind = 2; out->min_val = 2;
         return 1;
     }
     if (row == 1) {
-        out->label = "Timed Button";
-        out->desc  = "Button used for timed focus (L, ZL or Y).";
+        out->label = "Instant Focus Button";
+        out->desc  = "Button used for Instant Focus (L, ZL or Y).";
         out->kind = 0;
         out->choices = TIMED_BTN_NAMES;
         out->choice_count = TIMED_BTN_COUNT;
         return 1;
     }
     if (row == 2) {
-        out->label = "Hold Focus";
-        out->desc  = "Turn hold focus on or off.";
+        out->label = "Manual Focus";
+        out->desc  = "Turn manual focus on or off.";
         out->kind = 2; out->min_val = 2;
         return 1;
     }
     if (row == 3) {
-        out->label = "Hold Button";
-        out->desc  = "Button used for hold focus (ZL, ZR, L or R; cannot be same as Timed Button).";
+        out->label = "Manual Focus Button";
+        out->desc  = "Button used for manual focus (ZL, ZR, L or R; cannot be same as Timed Button).";
         out->kind = 0;
         out->choices = HOLD_BTN_NAMES;
         out->choice_count = HOLD_BTN_COUNT;
         return 1;
     }
     if (row == 4) {
-        out->label = "Hold Mode";
+        out->label = "Manual Focus Mode";
         out->desc  = "Hold = active while button is held. Toggle = press once to turn on/off.";
         out->kind = 0;
         out->choices = HOLD_MODE_NAMES;
