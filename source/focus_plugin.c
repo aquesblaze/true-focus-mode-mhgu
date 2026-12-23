@@ -2,7 +2,7 @@
 //
 // Behaviour (all decoded from the shipped binary, addresses in comments are offsets in that NRO):
 //   * Two ways to turn the focus facing on:
-//       - "timed"  : press a selected button (L, ZL or Y) -> focus stays on for DurationMs
+//       - "timed"  : press a selected button (L or ZL) -> focus stays on for DurationMs
 //       - "hold"   : use a selected button (ZL, ZR, L or R) in Hold or Toggle mode (+ crosshair)
 //   * Hold mode behaviour:
 //       - "Hold"   : focus is on while the button is held
@@ -132,9 +132,9 @@ static struct {
     uint32_t ms;         // duration in ms
 } S = { 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1000u * TICKS_PER_MS, 1000 };
 
-static const uint16_t TIMED_BTNS[] = { PAD_L, PAD_ZL, PAD_Y };
-static const char *const TIMED_BTN_NAMES[] = { "L", "ZL", "Y" };
-#define TIMED_BTN_COUNT 3u
+static const uint16_t TIMED_BTNS[] = { PAD_L, PAD_ZL };
+static const char *const TIMED_BTN_NAMES[] = { "L", "ZL" };
+#define TIMED_BTN_COUNT 2u
 
 static const uint16_t HOLD_BTNS[] = { PAD_ZL, PAD_ZR, PAD_L, PAD_R };
 static const char *const HOLD_BTN_NAMES[] = { "ZL", "ZR", "L", "R" };
@@ -653,6 +653,10 @@ void ini_save(void) {
 // =========================================================================================
 // Purple-lib "Mod Options" row
 // =========================================================================================
+#define PURPLELIB_ROW_DISABLED 4u  /* API v5+: row is grayed out and cannot be activated */
+
+static uint32_t g_purple_api = 0;
+
 typedef struct {
     const char *label; const char *desc; const char *const *choices; uint32_t choice_count;
     uint32_t kind; int32_t min_val, max_val, step; const char *unit; uint32_t flags;
@@ -682,10 +686,11 @@ static int pl_describe(void *ud, uint32_t lang, uint32_t row, PurpleRow *out) {
     }
     if (row == 1) {
         out->label = "Instant Focus Button";
-        out->desc  = "Button used for Instant Focus (L, ZL or Y).";
+        out->desc  = S.off_timed ? "Enable Instant Focus to change this." : "Button used for Instant Focus (L or ZL). Must match the in-game native Focus Lock button (L or ZL).";
         out->kind = 0;
         out->choices = TIMED_BTN_NAMES;
         out->choice_count = TIMED_BTN_COUNT;
+        if (S.off_timed && g_purple_api >= 5) out->flags |= PURPLELIB_ROW_DISABLED;
         return 1;
     }
     if (row == 2) {
@@ -696,34 +701,38 @@ static int pl_describe(void *ud, uint32_t lang, uint32_t row, PurpleRow *out) {
     }
     if (row == 3) {
         out->label = "Manual Focus Button";
-        out->desc  = "Button used for manual focus (ZL, ZR, L or R; cannot be same as Timed Button).";
+        out->desc  = S.off_hold ? "Enable Manual Focus to change this." : "Button used for manual focus (ZL, ZR, L or R; cannot be same as Instant Button).";
         out->kind = 0;
         out->choices = HOLD_BTN_NAMES;
         out->choice_count = HOLD_BTN_COUNT;
+        if (S.off_hold && g_purple_api >= 5) out->flags |= PURPLELIB_ROW_DISABLED;
         return 1;
     }
     if (row == 4) {
         out->label = "Manual Focus Mode";
-        out->desc  = "Hold = active while button is held. Toggle = press once to turn on/off.";
+        out->desc  = S.off_hold ? "Enable Manual Focus to change this." : "Hold = active while button is held. Toggle = press once to turn on/off.";
         out->kind = 0;
         out->choices = HOLD_MODE_NAMES;
         out->choice_count = HOLD_MODE_COUNT;
+        if (S.off_hold && g_purple_api >= 5) out->flags |= PURPLELIB_ROW_DISABLED;
         return 1;
     }
     if (row == 5) {
         out->label = "Crosshair";
-        out->desc  = "Crosshair style shown while hold focus is active.";
+        out->desc  = S.off_hold ? "Enable Manual Focus to change this." : "Crosshair style shown while hold focus is active.";
         out->kind = 0;
         out->choices = CROSSHAIR_NAMES;
         out->choice_count = CROSSHAIR_COUNT;
+        if (S.off_hold && g_purple_api >= 5) out->flags |= PURPLELIB_ROW_DISABLED;
         return 1;
     }
     if (row == 6) {
         out->label = "Crosshair Size";
-        out->desc  = "Change crosshair size.";
+        out->desc  = S.off_hold ? "Enable Manual Focus to change this." : "Change crosshair size.";
         out->kind = 0;
         out->choices = SIZE_NAMES;
         out->choice_count = SIZE_COUNT;
+        if (S.off_hold && g_purple_api >= 5) out->flags |= PURPLELIB_ROW_DISABLED;
         return 1;
     }
     return 0;
@@ -745,6 +754,7 @@ static void pl_set(void *ud, uint32_t row, uint32_t val) {
         S.off_timed = (uint8_t)(val & 1u);
         if (S.off_timed) { S.prev = 0; S.timed_on = 0; }
     } else if (row == 1) {
+        if (S.off_timed) return;
         if (val < TIMED_BTN_COUNT) S.timed_btn = (uint8_t)val;
         S.prev = 0; S.timed_on = 0;
         if (timed_bit() == hold_bit()) {
@@ -759,6 +769,7 @@ static void pl_set(void *ud, uint32_t row, uint32_t val) {
         S.off_hold = (uint8_t)(val & 1u);
         if (S.off_hold) { S.hold_prev = 0; S.hold_toggle_on = 0; }
     } else if (row == 3) {
+        if (S.off_hold) return;
         if (val < HOLD_BTN_COUNT) S.hold_btn = (uint8_t)val;
         S.hold_prev = 0; S.hold_toggle_on = 0;
         if (hold_bit() == timed_bit()) {
@@ -767,11 +778,14 @@ static void pl_set(void *ud, uint32_t row, uint32_t val) {
             S.prev = 0; S.timed_on = 0;
         }
     } else if (row == 4) {
+        if (S.off_hold) return;
         if (val < HOLD_MODE_COUNT) S.hold_mode = (uint8_t)val;
         S.hold_prev = 0; S.hold_toggle_on = 0;
     } else if (row == 5) {
+        if (S.off_hold) return;
         if (val < CROSSHAIR_COUNT) S.crosshair = (uint8_t)val;
     } else if (row == 6) {
+        if (S.off_hold) return;
         if (val < SIZE_COUNT) S.ch_size = (uint8_t)val;
     }
     ini_save();
@@ -789,6 +803,7 @@ static const char *pl_format(void *ud, uint32_t lang, uint32_t row, uint32_t val
 
 EXPORT void purplelib_on_register(const PurpleLibReg *reg) {   // 0x3d0c
     if (!reg || reg->api_version < 3 || !reg->add_options) return;
+    g_purple_api = reg->api_version;
     PurpleOptionsSet set = { reg->api_version >= 5 ? 52u : 40u, &S, pl_title, 7, pl_describe,
                              pl_get, pl_set, 0, pl_format, 0, { 0, 0, 0 } };
     reg->add_options(&set);
