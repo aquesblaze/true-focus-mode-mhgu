@@ -3,13 +3,16 @@
 // Behaviour (all decoded from the shipped binary, addresses in comments are offsets in that NRO):
 //   * Two ways to turn the focus facing on:
 //       - "timed"  : press a selected button (L, ZL or Y) -> focus stays on for DurationMs
-//       - "hold"   : hold a selected button (ZL, ZR, L or R) -> focus on while held (+ crosshair)
+//       - "hold"   : use a selected button (ZL, ZR, L or R) in Hold or Toggle mode (+ crosshair)
+//   * Hold mode behaviour:
+//       - "Hold"   : focus is on while the button is held
+//       - "Toggle" : press once to turn focus on, press again to turn it off
 //   * While focus is on, the local player's facing (+0xFEC) is turned toward the camera yaw with a
 //     limited turn rate, only when the player is in a hunt and not busy with another action.
 //   * Mod Options (purplelib): separate On/Off + button selection rows for timed and hold focus.
 //     Timed and hold cannot use the same button at the same time.
 //   * Settings file savedata:/focus_mode_merged.ini (TimedEnabled, TimedButton, HoldEnabled,
-//     HoldButton, CrosshairStyle, CrosshairSize, DurationMs), created on first start and rewritten whenever a setting changes.
+//     HoldButton, HoldMode, CrosshairStyle, CrosshairSize, DurationMs), created on first start and rewritten whenever a setting changes.
 //
 // Not carried over (dead code in the binary): the custom R3 lock-on hook (0x3388 body), the
 // "lock hint" icon drawing and the 0x3e6c ZL/R3 remap leftovers.
@@ -112,7 +115,7 @@ static struct {
 } G;
 
 static struct {
-    uint8_t  prev;       // button was down last time
+    uint8_t  prev;       // timed button was down last time
     uint8_t  timed_on;   // timed focus running
     uint8_t  off_timed;  // 1 = timed focus disabled
     uint8_t  off_hold;   // 1 = hold focus disabled
@@ -121,10 +124,13 @@ static struct {
     uint8_t  hold_btn;   // index into HOLD_BTNS (default 0 = ZL)
     uint8_t  crosshair;  // 0 = plus, 1 = circle
     uint8_t  ch_size;    // index into SIZE_VALS
+    uint8_t  hold_mode;  // 0 = hold, 1 = toggle
+    uint8_t  hold_prev;  // hold button was down last time (toggle mode)
+    uint8_t  hold_toggle_on; // toggle state for hold-mode toggle
     uint32_t t0;         // counter at press
     uint32_t ticks;      // duration in counter ticks
     uint32_t ms;         // duration in ms
-} S = { 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1000u * TICKS_PER_MS, 1000 };
+} S = { 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1000u * TICKS_PER_MS, 1000 };
 
 static const uint16_t TIMED_BTNS[] = { PAD_L, PAD_ZL, PAD_Y };
 static const char *const TIMED_BTN_NAMES[] = { "L", "ZL", "Y" };
@@ -133,6 +139,9 @@ static const char *const TIMED_BTN_NAMES[] = { "L", "ZL", "Y" };
 static const uint16_t HOLD_BTNS[] = { PAD_ZL, PAD_ZR, PAD_L, PAD_R };
 static const char *const HOLD_BTN_NAMES[] = { "ZL", "ZR", "L", "R" };
 #define HOLD_BTN_COUNT 4u
+
+static const char *const HOLD_MODE_NAMES[] = { "Hold", "Toggle" };
+#define HOLD_MODE_COUNT 2u
 
 static const char *const CROSSHAIR_NAMES[] = { "Plus", "Circle" };
 #define CROSSHAIR_COUNT 2u
@@ -212,7 +221,22 @@ static bool timed_focus(uint32_t pad) {
 static uint32_t focus_state(uint32_t pad) {
     uint32_t r = timed_focus(pad) ? 1u : 0u;
     uint32_t hb = hold_bit();
-    if (!S.off_hold && (pad & hb) && hb != timed_bit()) r = 2;
+    bool hold_pressed = (!S.off_hold && (pad & hb) && hb != timed_bit());
+    if (S.hold_mode == 1) {
+        uint32_t cur = hold_pressed ? 1u : 0u;
+        uint32_t edge = cur & ~(uint32_t)S.hold_prev;
+        S.hold_prev = (uint8_t)cur;
+        if (S.off_hold) {
+            S.hold_toggle_on = 0;
+        } else if (edge) {
+            S.hold_toggle_on = (uint8_t)!S.hold_toggle_on;
+        }
+        if (!S.off_hold && S.hold_toggle_on && hb != timed_bit()) r = 2;
+    } else {
+        S.hold_prev = 0;
+        S.hold_toggle_on = 0;
+        if (hold_pressed) r = 2;
+    }
     S.state = (uint8_t)r;
     return r;
 }
@@ -423,12 +447,15 @@ static const char INI_MID3[] =
     "\n; HoldButton: ZL, ZR, L or R - button used for hold focus.\n"
     "HoldButton = ";
 static const char INI_MID4[] =
+    "\n; HoldMode: Hold or Toggle - Hold = aktif saat ditahan, Toggle = tekan sekali on/off.\n"
+    "HoldMode = ";
+static const char INI_MID5[] =
     "\n; CrosshairStyle: 1 = Plus, 2 = Circle.\n"
     "CrosshairStyle = ";
-static const char INI_MID5[] =
+static const char INI_MID6[] =
     "\n; CrosshairSize: 50, 75, 100, 125, 150, 175, 200 (percent).\n"
     "CrosshairSize = ";
-static const char INI_MID6[] =
+static const char INI_MID7[] =
     "\n; DurationMs: how long one press of the timed focus button keeps focus on (100-60000).\n"
     "DurationMs = ";
 
@@ -527,6 +554,12 @@ static void apply_ini(const char *buf) {
         uint8_t b = 0;
         if (parse_hold_btn(skip_value_prefix(p), &b)) S.hold_btn = b;
     }
+    p = find_key(buf, "HoldMode");
+    if (p) {
+        const char *v = skip_value_prefix(p);
+        if (token_eq(v, "Toggle") || token_eq(v, "1")) S.hold_mode = 1;
+        else if (token_eq(v, "Hold") || token_eq(v, "0")) S.hold_mode = 0;
+    }
     p = find_key(buf, "CrosshairStyle");
     if (p) {
         const char *v = skip_value_prefix(p);
@@ -548,6 +581,8 @@ static void apply_ini(const char *buf) {
         }
     }
     fix_btn_conflict();
+    S.hold_prev = 0;
+    S.hold_toggle_on = 0;
 }
 static bool fs_write_ok(void) {
     return _ZN2nn2fs10DeleteFileEPKc && _ZN2nn2fs10CreateFileEPKcx && _ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci &&
@@ -556,7 +591,7 @@ static bool fs_write_ok(void) {
 }
 static void write_ini(const char *mp, const char *path) {
     if (!fs_write_ok()) return;
-    char buf[640];
+    char buf[768];
     char *e = scat(buf, INI_HEAD);
     e = scat(e, S.off_timed ? "false" : "true");
     e = scat(e, INI_MID1);
@@ -566,10 +601,12 @@ static void write_ini(const char *mp, const char *path) {
     e = scat(e, INI_MID3);
     e = scat(e, HOLD_BTN_NAMES[S.hold_btn < HOLD_BTN_COUNT ? S.hold_btn : 0]);
     e = scat(e, INI_MID4);
-    e = utoa(e, (uint32_t)(S.crosshair < CROSSHAIR_COUNT ? S.crosshair : 0) + 1u);
+    e = scat(e, HOLD_MODE_NAMES[S.hold_mode < HOLD_MODE_COUNT ? S.hold_mode : 0]);
     e = scat(e, INI_MID5);
-    e = utoa(e, SIZE_VALS[S.ch_size < SIZE_COUNT ? S.ch_size : 2]);
+    e = utoa(e, (uint32_t)(S.crosshair < CROSSHAIR_COUNT ? S.crosshair : 0) + 1u);
     e = scat(e, INI_MID6);
+    e = utoa(e, SIZE_VALS[S.ch_size < SIZE_COUNT ? S.ch_size : 2]);
+    e = scat(e, INI_MID7);
     e = utoa(e, S.ms);
     e = scat(e, "\n");
     uint32_t len = (uint32_t)(e - buf), fh = 0;
@@ -594,9 +631,9 @@ void ini_load(void) {
     char path[96]; const char *mp = save_path(path);
     uint32_t h = 0;
     if (forge_fs_openFile(path, 1, &h)) {
-        int64_t sz = 0; char buf[516];
+        int64_t sz = 0; char buf[1024];
         forge_fs_getFileSize(h, &sz);
-        uint32_t n = sz > 511 ? 511u : (uint32_t)sz;
+        uint32_t n = sz > 1023 ? 1023u : (uint32_t)sz;
         if (!forge_fs_readFile(h, 0, buf, n)) n = 0;
         buf[n] = 0;
         forge_fs_closeFile(h);
@@ -666,6 +703,14 @@ static int pl_describe(void *ud, uint32_t lang, uint32_t row, PurpleRow *out) {
         return 1;
     }
     if (row == 4) {
+        out->label = "Hold Mode";
+        out->desc  = "Hold = active while button is held. Toggle = press once to turn on/off.";
+        out->kind = 0;
+        out->choices = HOLD_MODE_NAMES;
+        out->choice_count = HOLD_MODE_COUNT;
+        return 1;
+    }
+    if (row == 5) {
         out->label = "Crosshair";
         out->desc  = "Crosshair style shown while hold focus is active.";
         out->kind = 0;
@@ -673,7 +718,7 @@ static int pl_describe(void *ud, uint32_t lang, uint32_t row, PurpleRow *out) {
         out->choice_count = CROSSHAIR_COUNT;
         return 1;
     }
-    if (row == 5) {
+    if (row == 6) {
         out->label = "Crosshair Size";
         out->desc  = "Change crosshair size.";
         out->kind = 0;
@@ -689,14 +734,16 @@ static uint32_t pl_get(void *ud, uint32_t row) {
     if (row == 1) return S.timed_btn;
     if (row == 2) return S.off_hold;
     if (row == 3) return S.hold_btn;
-    if (row == 4) return S.crosshair;
-    if (row == 5) return S.ch_size;
+    if (row == 4) return S.hold_mode;
+    if (row == 5) return S.crosshair;
+    if (row == 6) return S.ch_size;
     return 0;
 }
 static void pl_set(void *ud, uint32_t row, uint32_t val) {
     (void)ud;
     if (row == 0) {
         S.off_timed = (uint8_t)(val & 1u);
+        if (S.off_timed) { S.prev = 0; S.timed_on = 0; }
     } else if (row == 1) {
         if (val < TIMED_BTN_COUNT) S.timed_btn = (uint8_t)val;
         S.prev = 0; S.timed_on = 0;
@@ -706,19 +753,25 @@ static void pl_set(void *ud, uint32_t row, uint32_t val) {
                 uint8_t ni = (uint8_t)((S.hold_btn + i) % HOLD_BTN_COUNT);
                 if (HOLD_BTNS[ni] != timed_bit()) { S.hold_btn = ni; break; }
             }
+            S.hold_prev = 0; S.hold_toggle_on = 0;
         }
     } else if (row == 2) {
         S.off_hold = (uint8_t)(val & 1u);
+        if (S.off_hold) { S.hold_prev = 0; S.hold_toggle_on = 0; }
     } else if (row == 3) {
         if (val < HOLD_BTN_COUNT) S.hold_btn = (uint8_t)val;
+        S.hold_prev = 0; S.hold_toggle_on = 0;
         if (hold_bit() == timed_bit()) {
             // Keep hold choice; move timed to the other option.
             S.timed_btn = (uint8_t)((S.timed_btn + 1) % TIMED_BTN_COUNT);
             S.prev = 0; S.timed_on = 0;
         }
     } else if (row == 4) {
-        if (val < CROSSHAIR_COUNT) S.crosshair = (uint8_t)val;
+        if (val < HOLD_MODE_COUNT) S.hold_mode = (uint8_t)val;
+        S.hold_prev = 0; S.hold_toggle_on = 0;
     } else if (row == 5) {
+        if (val < CROSSHAIR_COUNT) S.crosshair = (uint8_t)val;
+    } else if (row == 6) {
         if (val < SIZE_COUNT) S.ch_size = (uint8_t)val;
     }
     ini_save();
@@ -728,14 +781,15 @@ static const char *pl_format(void *ud, uint32_t lang, uint32_t row, uint32_t val
     if (row == 0 || row == 2) return val ? "Off" : "On";
     if (row == 1) return (val < TIMED_BTN_COUNT) ? TIMED_BTN_NAMES[val] : "?";
     if (row == 3) return (val < HOLD_BTN_COUNT) ? HOLD_BTN_NAMES[val] : "?";
-    if (row == 4) return (val < CROSSHAIR_COUNT) ? CROSSHAIR_NAMES[val] : "?";
-    if (row == 5) return (val < SIZE_COUNT) ? SIZE_NAMES[val] : "?";
+    if (row == 4) return (val < HOLD_MODE_COUNT) ? HOLD_MODE_NAMES[val] : "?";
+    if (row == 5) return (val < CROSSHAIR_COUNT) ? CROSSHAIR_NAMES[val] : "?";
+    if (row == 6) return (val < SIZE_COUNT) ? SIZE_NAMES[val] : "?";
     return "?";
 }
 
 EXPORT void purplelib_on_register(const PurpleLibReg *reg) {   // 0x3d0c
     if (!reg || reg->api_version < 3 || !reg->add_options) return;
-    PurpleOptionsSet set = { reg->api_version >= 5 ? 52u : 40u, &S, pl_title, 6, pl_describe,
+    PurpleOptionsSet set = { reg->api_version >= 5 ? 52u : 40u, &S, pl_title, 7, pl_describe,
                              pl_get, pl_set, 0, pl_format, 0, { 0, 0, 0 } };
     reg->add_options(&set);
 }

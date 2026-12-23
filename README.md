@@ -4,7 +4,9 @@ Focus Mode plugin for **Monster Hunter Generations Ultimate (MHGU) Recomp**.
 
 This mod adds a camera-facing focus mode for the local player:
 - **Timed mode**: press the selected button to keep focus on for `DurationMs`.
-- **Hold mode**: hold the selected button to keep focus on while held (with crosshair).
+- **Hold mode**: use the selected button for focus (with crosshair), with two methods:
+  - **Hold**: hold the button to keep focus on while held.
+  - **Toggle**: press once to turn focus on, press again to turn it off.
 
 When focus is active, the local player's facing is turned toward camera yaw with a limited turn rate, only when the player is in a hunt and not busy with another action.
 
@@ -15,10 +17,11 @@ When focus is active, the local player's facing is turned toward camera yaw with
   - `Timed Button` (`L` / `ZL` / `Y`): button used for timed focus
   - `Hold Focus` (On/Off): enable/disable hold focus
   - `Hold Button` (`ZL` / `ZR` / `L` / `R`): button used for hold focus
+  - `Hold Mode` (`Hold` / `Toggle`): hold behavior (`Hold` = aktif saat ditahan, `Toggle` = tekan sekali on/off)
   - `Crosshair` (`Plus` / `Circle`): crosshair style shown while hold focus is active
   - `Crosshair Size` (`50%` - `200%`): crosshair size
 - Timed and hold cannot use the same button at the same time (the other mode is auto-adjusted when a conflict is selected).
-- Settings file: `savedata:/focus_mode_merged.ini` (`TimedEnabled`, `TimedButton`, `HoldEnabled`, `HoldButton`, `CrosshairStyle`, `CrosshairSize`, `DurationMs`)
+- Settings file: `savedata:/focus_mode_merged.ini` (`TimedEnabled`, `TimedButton`, `HoldEnabled`, `HoldButton`, `HoldMode`, `CrosshairStyle`, `CrosshairSize`, `DurationMs`)
 - The settings file is created on first start and rewritten when a setting changes.
 - For backward compatibility, the old `Enabled` key (if present) applies to both modes unless overridden by `TimedEnabled`/`HoldEnabled`.
 
