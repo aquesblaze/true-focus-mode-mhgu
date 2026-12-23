@@ -3,8 +3,8 @@
 Focus Mode plugin for **Monster Hunter Generations Ultimate (MHGU) Recomp**.
 
 This mod adds a camera-facing focus mode for the local player:
-- **Timed mode**: press the selected button to keep focus on for `DurationMs`.
-- **Hold mode**: use the selected button for focus (with crosshair), with two methods:
+- **Instant Focus**: press the selected button to keep focus on for `DurationMs`.
+- **Manual Focus**: use the selected button for focus (with crosshair), with two methods:
   - **Hold**: hold the button to keep focus on while held.
   - **Toggle**: press once to turn focus on, press again to turn it off.
 
@@ -13,14 +13,15 @@ When focus is active, the local player's facing is turned toward camera yaw with
 ## Mod options / settings
 
 - Mod Options rows:
-  - `Timed Focus` (On/Off): enable/disable timed focus
-  - `Timed Button` (`L` / `ZL` / `Y`): button used for timed focus
-  - `Hold Focus` (On/Off): enable/disable hold focus
-  - `Hold Button` (`ZL` / `ZR` / `L` / `R`): button used for hold focus
-  - `Hold Mode` (`Hold` / `Toggle`): hold behavior (`Hold` = aktif saat ditahan, `Toggle` = tekan sekali on/off)
-  - `Crosshair` (`Plus` / `Circle`): crosshair style shown while hold focus is active
+  - `Instant Focus` (On/Off): enable/disable instant focus
+  - `Instant Focus Button` (`L` / `ZL`): button used for instant focus (must match the in-game native Focus Lock button)
+  - `Manual Focus` (On/Off): enable/disable manual focus
+  - `Manual Focus Button` (`ZL` / `ZR` / `L` / `R`): button used for manual focus
+  - `Manual Focus Mode` (`Hold` / `Toggle`): hold behavior (`Hold` = aktif saat ditahan, `Toggle` = tekan sekali on/off)
+  - `Crosshair` (`Plus` / `Circle`): crosshair style shown while manual focus is active
   - `Crosshair Size` (`50%` - `200%`): crosshair size
-- Timed and hold cannot use the same button at the same time (the other mode is auto-adjusted when a conflict is selected).
+- When `Instant Focus` or `Manual Focus` is turned off, its child options are grayed out/disabled in the menu (Purple-lib API v5+).
+- Instant and manual focus cannot use the same button at the same time (the other mode is auto-adjusted when a conflict is selected).
 - Settings file: `savedata:/focus_mode_merged.ini` (`TimedEnabled`, `TimedButton`, `HoldEnabled`, `HoldButton`, `HoldMode`, `CrosshairStyle`, `CrosshairSize`, `DurationMs`)
 - The settings file is created on first start and rewritten when a setting changes.
 - For backward compatibility, the old `Enabled` key (if present) applies to both modes unless overridden by `TimedEnabled`/`HoldEnabled`.
