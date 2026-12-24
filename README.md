@@ -22,9 +22,11 @@ Saat fokus aktif, arah hadap karakter lokal akan diputar ke arah yaw kamera deng
   - `Manual Focus Mode` (`Hold` / `Toggle`): perilaku tombol (`Hold` = aktif saat ditahan, `Toggle` = tekan sekali on/off)
   - `Crosshair` (`Plus` / `Circle`): gaya crosshair yang ditampilkan saat manual focus aktif
   - `Crosshair Size` (`50%` - `200%`): ukuran crosshair
+  - `Crosshair Color` (`Cream` / `Red` / `Orange` / `Yellow` / `Green` / `Cyan` / `Blue` / `Purple`): warna crosshair
+  - `Crosshair Opacity` (`10%` - `100%`): transparansi crosshair
 - Saat `Instant Focus` atau `Manual Focus` dimatikan, opsi turunannya akan abu-abu/disabled di menu (Purple-lib API v5+).
 - Instant Focus dan Manual Focus tidak bisa menggunakan tombol yang sama pada waktu bersamaan (mode lain akan otomatis disesuaikan saat terjadi konflik).
-- File pengaturan: `savedata:/focus_mode_merged.ini` (`TimedEnabled`, `TimedButton`, `HoldEnabled`, `HoldButton`, `HoldMode`, `CrosshairStyle`, `CrosshairSize`, `DurationMs`)
+- File pengaturan: `savedata:/focus_mode_merged.ini` (`TimedEnabled`, `TimedButton`, `HoldEnabled`, `HoldButton`, `HoldMode`, `CrosshairStyle`, `CrosshairSize`, `CrosshairColor`, `CrosshairOpacity`, `DurationMs`)
 - File pengaturan dibuat saat pertama kali dijalankan dan ditulis ulang saat pengaturan berubah.
 - Untuk kompatibilitas lama, key `Enabled` (jika ada) akan berlaku untuk kedua mode kecuali dioverride oleh `TimedEnabled`/`HoldEnabled`.
 
@@ -60,9 +62,11 @@ When focus is active, the local player's facing is turned toward camera yaw with
   - `Manual Focus Mode` (`Hold` / `Toggle`): hold behavior (`Hold` = active while held, `Toggle` = press once on/off)
   - `Crosshair` (`Plus` / `Circle`): crosshair style shown while manual focus is active
   - `Crosshair Size` (`50%` - `200%`): crosshair size
+  - `Crosshair Color` (`Cream` / `Red` / `Orange` / `Yellow` / `Green` / `Cyan` / `Blue` / `Purple`): crosshair color
+  - `Crosshair Opacity` (`10%` - `100%`): crosshair opacity
 - When `Instant Focus` or `Manual Focus` is turned off, its child options are grayed out/disabled in the menu (Purple-lib API v5+).
 - Instant and manual focus cannot use the same button at the same time (the other mode is auto-adjusted when a conflict is selected).
-- Settings file: `savedata:/focus_mode_merged.ini` (`TimedEnabled`, `TimedButton`, `HoldEnabled`, `HoldButton`, `HoldMode`, `CrosshairStyle`, `CrosshairSize`, `DurationMs`)
+- Settings file: `savedata:/focus_mode_merged.ini` (`TimedEnabled`, `TimedButton`, `HoldEnabled`, `HoldButton`, `HoldMode`, `CrosshairStyle`, `CrosshairSize`, `CrosshairColor`, `CrosshairOpacity`, `DurationMs`)
 - The settings file is created on first start and rewritten when a setting changes.
 - For backward compatibility, the old `Enabled` key (if present) applies to both modes unless overridden by `TimedEnabled`/`HoldEnabled`.
 
