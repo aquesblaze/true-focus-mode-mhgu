@@ -12,7 +12,7 @@
 //   * Mod Options (purplelib): separate On/Off + button selection rows for timed and hold focus.
 //     Timed and hold cannot use the same button at the same time.
 //   * Settings file savedata:/focus_mode_merged.ini (TimedEnabled, TimedButton, HoldEnabled,
-//     HoldButton, HoldMode, CrosshairStyle, CrosshairSize, DurationMs), created on first start and rewritten whenever a setting changes.
+//     HoldButton, HoldMode, CrosshairStyle, CrosshairSize, CrosshairColor, CrosshairOpacity, DurationMs), created on first start and rewritten whenever a setting changes.
 //
 // Not carried over (dead code in the binary): the custom R3 lock-on hook (0x3388 body), the
 // "lock hint" icon drawing and the 0x3e6c ZL/R3 remap leftovers.
@@ -130,7 +130,9 @@ static struct {
     uint32_t t0;         // counter at press
     uint32_t ticks;      // duration in counter ticks
     uint32_t ms;         // duration in ms
-} S = { 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1000u * TICKS_PER_MS, 1000 };
+    uint8_t  ch_color;   // index into COLOR_VALS
+    uint8_t  ch_opacity; // index into OPACITY_VALS
+} S = { 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1000u * TICKS_PER_MS, 1000, 0, 7 };
 
 static const uint16_t TIMED_BTNS[] = { PAD_L, PAD_ZL };
 static const char *const TIMED_BTN_NAMES[] = { "L", "ZL" };
@@ -149,6 +151,19 @@ static const char *const CROSSHAIR_NAMES[] = { "Plus", "Circle" };
 static const uint8_t SIZE_VALS[] = { 50, 75, 100, 125, 150, 175, 200 };
 static const char *const SIZE_NAMES[] = { "50%", "75%", "100%", "125%", "150%", "175%", "200%" };
 #define SIZE_COUNT 7u
+
+// ImGui colour order is 0xAABBGGRR; only BBGGRR is stored here
+static const uint32_t COLOR_VALS[] = { 0xCBEEF5u, 0x3030FFu, 0x008CFFu, 0x00E6FFu, 0x40E640u, 0xFFE600u, 0xFF7828u, 0xF050B4u };
+static const char *const COLOR_NAMES[] = { "Cream", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple" };
+#define COLOR_COUNT 8u
+
+static const uint8_t OPACITY_VALS[] = { 10, 25, 40, 50, 60, 75, 90, 100 };
+static const char *const OPACITY_NAMES[] = { "10%", "25%", "40%", "50%", "60%", "75%", "90%", "100%" };
+#define OPACITY_COUNT 8u
+
+static uint32_t opacity_pct(void) { return OPACITY_VALS[S.ch_opacity < OPACITY_COUNT ? S.ch_opacity : 7]; }
+// 100% keeps the original alpha
+static uint32_t with_alpha(uint32_t bgr, uint32_t base_alpha) { return ((base_alpha * opacity_pct() / 100u) << 24) | bgr; }
 
 static uint32_t timed_bit(void) { uint8_t i = S.timed_btn < TIMED_BTN_COUNT ? S.timed_btn : 0; return TIMED_BTNS[i]; }
 static uint32_t hold_bit(void)  { uint8_t i = S.hold_btn  < HOLD_BTN_COUNT  ? S.hold_btn  : 0; return HOLD_BTNS[i]; }
@@ -404,8 +419,8 @@ EXPORT void forge_onImGuiFreeRender(void) {                   // 0x170 + 0x778
     u = u * (float)size_pct / 100.0f;
     float cx = w * 0.5f, cy = h * 0.5f;
     void *dl = igGetForegroundDrawList_Nil();
-    const uint32_t col = 0xEBCBEEF5u;
-    const uint32_t dark = 0x8C101010u;
+    const uint32_t col = with_alpha(COLOR_VALS[S.ch_color < COLOR_COUNT ? S.ch_color : 0], 0xEBu);
+    const uint32_t dark = with_alpha(0x101010u, 0x8Cu);
 
     if (S.crosshair == 1) {
         ImVec2 c = { cx, cy };
@@ -455,6 +470,12 @@ static const char INI_MID5[] =
 static const char INI_MID6[] =
     "\n; CrosshairSize: 50, 75, 100, 125, 150, 175, 200 (percent).\n"
     "CrosshairSize = ";
+static const char INI_COLOR[] =
+    "\n; CrosshairColor: Cream, Red, Orange, Yellow, Green, Cyan, Blue or Purple.\n"
+    "CrosshairColor = ";
+static const char INI_OPACITY[] =
+    "\n; CrosshairOpacity: 10, 25, 40, 50, 60, 75, 90, 100 (percent).\n"
+    "CrosshairOpacity = ";
 static const char INI_MID7[] =
     "\n; DurationMs: how long one press of the timed focus button keeps focus on (100-60000).\n"
     "DurationMs = ";
@@ -571,6 +592,16 @@ static void apply_ini(const char *buf) {
         uint32_t n = parse_u(skip_value_prefix(p));
         for (uint8_t i = 0; i < SIZE_COUNT; i++) if (SIZE_VALS[i] == n) { S.ch_size = i; break; }
     }
+    p = find_key(buf, "CrosshairColor");
+    if (p) {
+        const char *v = skip_value_prefix(p);
+        for (uint8_t i = 0; i < COLOR_COUNT; i++) if (token_eq(v, COLOR_NAMES[i])) { S.ch_color = i; break; }
+    }
+    p = find_key(buf, "CrosshairOpacity");
+    if (p) {
+        uint32_t n = parse_u(skip_value_prefix(p));
+        for (uint8_t i = 0; i < OPACITY_COUNT; i++) if (OPACITY_VALS[i] == n) { S.ch_opacity = i; break; }
+    }
     p = find_key(buf, "DurationMs");
     if (p) {
         uint32_t ms = parse_u(skip_value_prefix(p));
@@ -591,7 +622,7 @@ static bool fs_write_ok(void) {
 }
 static void write_ini(const char *mp, const char *path) {
     if (!fs_write_ok()) return;
-    char buf[768];
+    char buf[1536];
     char *e = scat(buf, INI_HEAD);
     e = scat(e, S.off_timed ? "false" : "true");
     e = scat(e, INI_MID1);
@@ -606,6 +637,10 @@ static void write_ini(const char *mp, const char *path) {
     e = utoa(e, (uint32_t)(S.crosshair < CROSSHAIR_COUNT ? S.crosshair : 0) + 1u);
     e = scat(e, INI_MID6);
     e = utoa(e, SIZE_VALS[S.ch_size < SIZE_COUNT ? S.ch_size : 2]);
+    e = scat(e, INI_COLOR);
+    e = scat(e, COLOR_NAMES[S.ch_color < COLOR_COUNT ? S.ch_color : 0]);
+    e = scat(e, INI_OPACITY);
+    e = utoa(e, opacity_pct());
     e = scat(e, INI_MID7);
     e = utoa(e, S.ms);
     e = scat(e, "\n");
@@ -631,9 +666,9 @@ void ini_load(void) {
     char path[96]; const char *mp = save_path(path);
     uint32_t h = 0;
     if (forge_fs_openFile(path, 1, &h)) {
-        int64_t sz = 0; char buf[1024];
+        int64_t sz = 0; char buf[1536];
         forge_fs_getFileSize(h, &sz);
-        uint32_t n = sz > 1023 ? 1023u : (uint32_t)sz;
+        uint32_t n = sz > 1535 ? 1535u : (uint32_t)sz;
         if (!forge_fs_readFile(h, 0, buf, n)) n = 0;
         buf[n] = 0;
         forge_fs_closeFile(h);
@@ -735,6 +770,15 @@ static int pl_describe(void *ud, uint32_t lang, uint32_t row, PurpleRow *out) {
         if (S.off_hold && g_purple_api >= 5) out->flags |= PURPLELIB_ROW_DISABLED;
         return 1;
     }
+    if (row == 7 || row == 8) {
+        out->label = row == 7 ? "Crosshair Color" : "Crosshair Opacity";
+        out->desc  = S.off_hold ? "Enable Manual Focus to change this." : (row == 7 ? "Change crosshair color." : "Change crosshair opacity.");
+        out->kind = 0;
+        out->choices = row == 7 ? COLOR_NAMES : OPACITY_NAMES;
+        out->choice_count = row == 7 ? COLOR_COUNT : OPACITY_COUNT;
+        if (S.off_hold && g_purple_api >= 5) out->flags |= PURPLELIB_ROW_DISABLED;
+        return 1;
+    }
     return 0;
 }
 static uint32_t pl_get(void *ud, uint32_t row) {
@@ -746,6 +790,8 @@ static uint32_t pl_get(void *ud, uint32_t row) {
     if (row == 4) return S.hold_mode;
     if (row == 5) return S.crosshair;
     if (row == 6) return S.ch_size;
+    if (row == 7) return S.ch_color;
+    if (row == 8) return S.ch_opacity;
     return 0;
 }
 static void pl_set(void *ud, uint32_t row, uint32_t val) {
@@ -787,6 +833,12 @@ static void pl_set(void *ud, uint32_t row, uint32_t val) {
     } else if (row == 6) {
         if (S.off_hold) return;
         if (val < SIZE_COUNT) S.ch_size = (uint8_t)val;
+    } else if (row == 7) {
+        if (S.off_hold) return;
+        if (val < COLOR_COUNT) S.ch_color = (uint8_t)val;
+    } else if (row == 8) {
+        if (S.off_hold) return;
+        if (val < OPACITY_COUNT) S.ch_opacity = (uint8_t)val;
     }
     ini_save();
 }
@@ -798,13 +850,15 @@ static const char *pl_format(void *ud, uint32_t lang, uint32_t row, uint32_t val
     if (row == 4) return (val < HOLD_MODE_COUNT) ? HOLD_MODE_NAMES[val] : "?";
     if (row == 5) return (val < CROSSHAIR_COUNT) ? CROSSHAIR_NAMES[val] : "?";
     if (row == 6) return (val < SIZE_COUNT) ? SIZE_NAMES[val] : "?";
+    if (row == 7) return (val < COLOR_COUNT) ? COLOR_NAMES[val] : "?";
+    if (row == 8) return (val < OPACITY_COUNT) ? OPACITY_NAMES[val] : "?";
     return "?";
 }
 
 EXPORT void purplelib_on_register(const PurpleLibReg *reg) {   // 0x3d0c
     if (!reg || reg->api_version < 3 || !reg->add_options) return;
     g_purple_api = reg->api_version;
-    PurpleOptionsSet set = { reg->api_version >= 5 ? 52u : 40u, &S, pl_title, 7, pl_describe,
+    PurpleOptionsSet set = { reg->api_version >= 5 ? 52u : 40u, &S, pl_title, 9, pl_describe,
                              pl_get, pl_set, 0, pl_format, 0, { 0, 0, 0 } };
     reg->add_options(&set);
 }
