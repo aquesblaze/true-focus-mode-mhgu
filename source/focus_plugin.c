@@ -357,7 +357,9 @@ static uint32_t hook_b(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
     bool write_new = false;
     if (st == 16) write_new = true;
     else if ((st - 1u) <= 1u && no <= 5u) {
-        if (v <= 128u && v > 49u) { ST32(a + PL_FACING, LD16(a + PL_AIM_YAW)); return ret; }
+        // Analog kiri didorong: biarkan game yang memutar hunter (smooth seperti tanpa focus).
+        // facing28 disamakan agar putaran ke arah kamera mulai dari arah hunter saat analog dilepas.
+        if ((int32_t)v > 49) { G.facing28 = LD16(a + PL_FACING); return ret; }
         write_new = true;
     } else return ret;
     if (write_new) { ST32(a + PL_FACING, tmp); ST32(a + 0x1000u + 1184u, tmp); }
